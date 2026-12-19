@@ -1,0 +1,27 @@
+DeepSeek-V4.1-Flash-1214 on 2x NVIDIA DGX Spark (GB10) with TensorFold & Direct-FP8
+Copyright 2026 Mordor Forge / Gdetrane
+
+This repository includes and modifies components derived from:
+
+1. TensorFold (Ash Hart / Bertholomus)
+   Native Zig + CUDA sm_121 serving engine, TP2 rank-cache architecture, mixed-pack
+   BF16 linear path, Direct-FP8 37-layer TFPW runtime, and multi-depth looping engine.
+
+2. MiaAI-Lab/DeepSeek-v4.1-Flash-1017-2x-DGX-Sparks
+   Copyright 2026 MiaAI-Lab
+   Licensed under the Apache License, Version 2.0 (see LICENSE).
+   Modifications made for DeepSeek-V4.1-Flash-1214:
+     - Adapted serving orchestration, kit builder, and mixed-pack checkpoint overlay for
+       deepseek-ai/DeepSeek-V4.1-Flash-1214 and optional MIT-licensed dense/head EXL3 v3 base.
+     - Retained the TensorFold-compatible Jinja chat template (model/chat_template.jinja)
+       without **kwargs splats.
+
+3. ExLlamaV3 (turboderp) codebook & trellis specification
+   Used for EXL3 mul1 encoding on the ~9.2 GiB/rank active dense attention projections, indexer,
+   layers.{1,14}.engram.wkv (overlay/exl3_mul1_k5.cu), lm_head, and L20-L22.
+
+4. DeepSeek-V4.1-Flash-1214 model weights
+   Base model weights and 189.1 GiB Engram tables (shards 47-48) are distributed separately
+   by DeepSeek AI on Hugging Face under the MIT License. Optional EXL3 v3 dense/head base
+   tensors (if retained) are distributed by Mia-AiLab under the MIT License.
+   This code repository contains no model weights.

@@ -1,0 +1,403 @@
+<?xml version="1.0" encoding="UTF-8"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">
+  <defs>
+    
+    <linearGradient id="sky-base-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#080E1A" />
+      <stop offset="55%" stop-color="#0B1221" />
+      <stop offset="100%" stop-color="#0D1930" />
+    </linearGradient>
+
+    <radialGradient id="aurora-navy-glow" cx="50%" cy="46%" r="54%">
+      <stop offset="0%" stop-color="#172554" stop-opacity="0.98" />
+      <stop offset="55%" stop-color="#172554" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#0B1221" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="aurora-teal-glow" cx="50%" cy="43%" r="38%">
+      <stop offset="0%" stop-color="#0E7490" stop-opacity="0.56" />
+      <stop offset="48%" stop-color="#0E7490" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#0E7490" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="aurora-side-glow" cx="38%" cy="32%" r="34%">
+      <stop offset="0%" stop-color="#0E7490" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#0E7490" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <radialGradient id="star-halo-outer" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.60" />
+      <stop offset="38%" stop-color="#FBBF24" stop-opacity="0.24" />
+      <stop offset="72%" stop-color="#F59E0B" stop-opacity="0.07" />
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="star-halo-inner" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FEF08A" stop-opacity="0.90" />
+      <stop offset="55%" stop-color="#FBBF24" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="#FBBF24" stop-opacity="0" />
+    </radialGradient>
+
+    
+    <linearGradient id="whale-body-grad" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#487BFF" />
+      <stop offset="55%" stop-color="#3B6EF6" />
+      <stop offset="100%" stop-color="#2855D6" />
+    </linearGradient>
+
+    <linearGradient id="whale-belly-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F0F9FF" />
+      <stop offset="60%" stop-color="#E0F2FE" />
+      <stop offset="100%" stop-color="#BAE6FD" />
+    </linearGradient>
+
+    <linearGradient id="wave-back-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0F2942" />
+      <stop offset="100%" stop-color="#0A1D30" />
+    </linearGradient>
+
+    <linearGradient id="wave-mid-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#164E63" />
+      <stop offset="100%" stop-color="#0F2942" />
+    </linearGradient>
+
+    <linearGradient id="wave-front-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#133D54" />
+      <stop offset="100%" stop-color="#0B2034" />
+    </linearGradient>
+
+    
+    <clipPath id="clip-scarf-loop">
+      <path d="M 556,746 C 632,788 776,784 880,715 C 942,672 992,610 1022,554 L 1068,584 C 1032,658 972,728 896,775 C 782,844 636,844 558,794 C 546,786 544,752 556,746 Z" />
+    </clipPath>
+
+    <clipPath id="clip-scarf-tail-top">
+      <path d="M 1038,572 C 1098,582 1152,580 1205,565 L 1222,626 C 1158,642 1092,638 1026,620 Z" />
+    </clipPath>
+
+    <clipPath id="clip-scarf-tail-bottom">
+      <path d="M 1018,618 C 1076,650 1138,670 1198,676 L 1184,734 C 1114,724 1048,696 992,654 Z" />
+    </clipPath>
+
+    
+    <g id="snowflake-detailed" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <g>
+        <line x1="0" y1="-34" x2="0" y2="34" stroke-width="3.2" />
+        <polyline points="-10,-22 0,-12 10,-22" stroke-width="2.8" />
+        <polyline points="-7,-30 0,-23 7,-30" stroke-width="2.4" />
+        <polyline points="-10,22 0,12 10,22" stroke-width="2.8" />
+        <polyline points="-7,30 0,23 7,30" stroke-width="2.4" />
+      </g>
+      <g transform="rotate(60)">
+        <line x1="0" y1="-34" x2="0" y2="34" stroke-width="3.2" />
+        <polyline points="-10,-22 0,-12 10,-22" stroke-width="2.8" />
+        <polyline points="-7,-30 0,-23 7,-30" stroke-width="2.4" />
+        <polyline points="-10,22 0,12 10,22" stroke-width="2.8" />
+        <polyline points="-7,30 0,23 7,30" stroke-width="2.4" />
+      </g>
+      <g transform="rotate(120)">
+        <line x1="0" y1="-34" x2="0" y2="34" stroke-width="3.2" />
+        <polyline points="-10,-22 0,-12 10,-22" stroke-width="2.8" />
+        <polyline points="-7,-30 0,-23 7,-30" stroke-width="2.4" />
+        <polyline points="-10,22 0,12 10,22" stroke-width="2.8" />
+        <polyline points="-7,30 0,23 7,30" stroke-width="2.4" />
+      </g>
+      <polygon points="0,-7 6,-3.5 6,3.5 0,7 -6,3.5 -6,-3.5" fill="currentColor" stroke="none" />
+    </g>
+
+    
+    <g id="snowflake-crisp" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <g>
+        <line x1="0" y1="-26" x2="0" y2="26" stroke-width="3.2" />
+        <polyline points="-8,-17 0,-9 8,-17" stroke-width="2.8" />
+        <polyline points="-8,17 0,9 8,17" stroke-width="2.8" />
+      </g>
+      <g transform="rotate(60)">
+        <line x1="0" y1="-26" x2="0" y2="26" stroke-width="3.2" />
+        <polyline points="-8,-17 0,-9 8,-17" stroke-width="2.8" />
+        <polyline points="-8,17 0,9 8,17" stroke-width="2.8" />
+      </g>
+      <g transform="rotate(120)">
+        <line x1="0" y1="-26" x2="0" y2="26" stroke-width="3.2" />
+        <polyline points="-8,-17 0,-9 8,-17" stroke-width="2.8" />
+        <polyline points="-8,17 0,9 8,17" stroke-width="2.8" />
+      </g>
+      <circle cx="0" cy="0" r="3.6" fill="currentColor" stroke="none" />
+    </g>
+
+    
+    <path id="twinkle-4pt" d="M 0,-18 Q 2.5,-2.5 18,0 Q 2.5,2.5 0,18 Q -2.5,2.5 -18,0 Q -2.5,-2.5 0,-18 Z" />
+  </defs>
+
+  
+  <g id="layer-night-sky">
+    <rect x="0" y="0" width="1920" height="1080" fill="url(#sky-base-grad)" />
+    <ellipse cx="960" cy="490" rx="840" ry="540" fill="url(#aurora-navy-glow)" />
+    <ellipse cx="960" cy="455" rx="580" ry="400" fill="url(#aurora-teal-glow)" />
+    <ellipse cx="740" cy="360" rx="480" ry="300" fill="url(#aurora-side-glow)" />
+  </g>
+
+  
+  <g id="layer-sky-stars">
+    <use href="#twinkle-4pt" transform="translate(505, 195) scale(0.55)" fill="#7DD3FC" opacity="0.74" />
+    <use href="#twinkle-4pt" transform="translate(390, 410) scale(0.85)" fill="#BAE6FD" opacity="0.80" />
+    <use href="#twinkle-4pt" transform="translate(1075, 175) scale(0.60)" fill="#7DD3FC" opacity="0.76" />
+    <use href="#twinkle-4pt" transform="translate(1390, 285) scale(0.65)" fill="#BAE6FD" opacity="0.72" />
+    <use href="#twinkle-4pt" transform="translate(1690, 465) scale(0.55)" fill="#7DD3FC" opacity="0.65" />
+    <use href="#twinkle-4pt" transform="translate(1115, 315) scale(0.75)" fill="#7DD3FC" opacity="0.68" />
+    <use href="#twinkle-4pt" transform="translate(230, 560) scale(0.50)" fill="#BAE6FD" opacity="0.62" />
+
+    <circle cx="235" cy="198" r="3.2" fill="#7DD3FC" opacity="0.75" />
+    <circle cx="168" cy="415" r="4.0" fill="#BAE6FD" opacity="0.68" />
+    <circle cx="395" cy="655" r="3.6" fill="#7DD3FC" opacity="0.65" />
+    <circle cx="545" cy="128" r="2.8" fill="#E0F2FE" opacity="0.58" />
+    <circle cx="935" cy="112" r="3.0" fill="#BAE6FD" opacity="0.62" />
+    <circle cx="1090" cy="130" r="3.8" fill="#7DD3FC" opacity="0.75" />
+    <circle cx="1275" cy="115" r="2.8" fill="#E0F2FE" opacity="0.55" />
+    <circle cx="1515" cy="160" r="3.4" fill="#BAE6FD" opacity="0.65" />
+    <circle cx="1745" cy="255" r="3.2" fill="#7DD3FC" opacity="0.68" />
+    <circle cx="1690" cy="360" r="4.2" fill="#BAE6FD" opacity="0.75" />
+    <circle cx="1560" cy="560" r="3.0" fill="#7DD3FC" opacity="0.55" />
+    <circle cx="1805" cy="620" r="3.2" fill="#BAE6FD" opacity="0.58" />
+    <circle cx="145" cy="690" r="2.8" fill="#7DD3FC" opacity="0.50" />
+    <circle cx="1315" cy="445" r="3.0" fill="#BAE6FD" opacity="0.55" />
+  </g>
+
+  
+  <g id="layer-sky-snowflakes">
+    <use href="#snowflake-detailed" transform="translate(260, 235) scale(1.05) rotate(12)" color="#93C5FD" opacity="0.74" />
+    <use href="#snowflake-detailed" transform="translate(335, 555) scale(0.88) rotate(-18)" color="#BAE6FD" opacity="0.68" />
+    <use href="#snowflake-detailed" transform="translate(1265, 190) scale(0.95) rotate(8)" color="#93C5FD" opacity="0.74" />
+    <use href="#snowflake-detailed" transform="translate(1655, 205) scale(1.12) rotate(-10)" color="#BAE6FD" opacity="0.78" />
+    <use href="#snowflake-detailed" transform="translate(1445, 385) scale(0.86) rotate(22)" color="#BAE6FD" opacity="0.72" />
+    <use href="#snowflake-detailed" transform="translate(1185, 415) scale(0.62) rotate(15)" color="#7DD3FC" opacity="0.56" />
+    <use href="#snowflake-detailed" transform="translate(1745, 585) scale(0.76) rotate(-25)" color="#93C5FD" opacity="0.52" />
+    <use href="#snowflake-detailed" transform="translate(175, 480) scale(0.58) rotate(28)" color="#7DD3FC" opacity="0.48" />
+  </g>
+
+  
+  <g id="layer-ocean-back">
+    <path d="M 0,815 C 140,785 265,792 400,820 C 540,848 670,795 820,805 C 970,815 1110,845 1265,808 C 1420,770 1575,800 1720,822 C 1815,836 1875,815 1920,802 L 1920,1080 L 0,1080 Z" fill="url(#wave-back-grad)" />
+    <path d="M 0,815 C 140,785 265,792 400,820 C 540,848 670,795 820,805 C 970,815 1110,845 1265,808 C 1420,770 1575,800 1720,822 C 1815,836 1875,815 1920,802" fill="none" stroke="#1E5570" stroke-width="4" opacity="0.65" />
+  </g>
+
+  
+  <g id="layer-whale">
+    <path d="M 526,690              C 516,612 560,522 652,488              C 748,452 872,462 965,526              C 1046,582 1106,650 1192,664              C 1258,674 1304,638 1326,574              C 1300,556 1262,538 1252,504              C 1244,478 1262,456 1280,468              C 1318,492 1356,522 1384,548              C 1418,522 1468,510 1514,506              C 1532,504 1538,522 1524,540              C 1496,576 1446,600 1396,602              C 1378,668 1344,740 1278,788              C 1188,854 1036,884 872,884              C 708,884 544,820 526,690 Z" fill="url(#whale-body-grad)" />
+
+    
+    <path d="M 556,642              C 562,566 616,510 694,488              C 765,468 852,478 924,522              C 864,496 774,488 696,510              C 620,532 574,580 556,642 Z" fill="#60A5FA" opacity="0.72" />
+
+    <ellipse cx="628" cy="542" rx="34" ry="14" transform="rotate(-32 628 542)" fill="#93C5FD" opacity="0.55" />
+    <circle cx="590" cy="582" r="9" fill="#93C5FD" opacity="0.48" />
+
+    
+    <path d="M 1274,480 C 1308,500 1344,526 1370,550 C 1338,538 1296,516 1274,480 Z" fill="#60A5FA" opacity="0.70" />
+    <path d="M 1396,554 C 1432,532 1472,520 1506,518 C 1472,534 1432,548 1396,554 Z" fill="#60A5FA" opacity="0.70" />
+
+    
+    <path d="M 534,698              C 582,692 645,712 715,720              C 778,727 838,712 872,690              C 865,738 920,828 1030,836              C 1138,844 1236,808 1304,748              C 1244,824 1120,876 920,880              C 716,884 554,818 534,698 Z" fill="url(#whale-belly-grad)" />
+
+    
+    <path d="M 578,708 C 602,772 678,828 776,846" fill="none" stroke="#BAE6FD" stroke-width="5" stroke-linecap="round" />
+    <path d="M 632,716 C 656,772 728,820 822,836" fill="none" stroke="#BAE6FD" stroke-width="4.5" stroke-linecap="round" />
+    <path d="M 690,722 C 712,772 778,812 868,826" fill="none" stroke="#BAE6FD" stroke-width="4" stroke-linecap="round" />
+
+    
+    <path d="M 1035,834 C 1142,836 1240,796 1314,734 C 1272,802 1170,854 1035,834 Z" fill="#2553D6" opacity="0.28" />
+
+    
+    <ellipse cx="755" cy="480" rx="22" ry="7.5" fill="#1E40AF" />
+    <ellipse cx="755" cy="479" rx="16" ry="5" fill="#0F172A" />
+    <path d="M 731,482 C 742,489 768,489 779,482" fill="none" stroke="#93C5FD" stroke-width="3" stroke-linecap="round" opacity="0.75" />
+
+    
+    <path d="M 534,696 C 618,690 742,744 852,684" fill="none" stroke="#0F1E3D" stroke-width="7.5" stroke-linecap="round" />
+    <path d="M 836,676 C 852,676 862,686 860,698" fill="none" stroke="#0F1E3D" stroke-width="6.5" stroke-linecap="round" />
+
+    
+    <ellipse cx="894" cy="672" rx="24" ry="12" fill="#60A5FA" opacity="0.54" />
+
+    
+    <g id="whale-eye">
+      <path d="M 832,592 C 846,578 870,578 884,592" fill="none" stroke="#0F1E3D" stroke-width="5" stroke-linecap="round" />
+      <path d="M 829,638 C 829,600 882,600 884,638 C 869,622 844,622 829,638 Z" fill="#0F1E3D" />
+      <circle cx="848" cy="617" r="6" fill="#FFFFFF" />
+      <circle cx="867" cy="622" r="2.8" fill="#BAE6FD" />
+    </g>
+
+    
+    <g id="whale-flipper">
+      <path d="M 1030,774 C 1068,770 1128,808 1170,858 C 1184,874 1174,892 1152,886 C 1104,874 1052,844 1018,802 C 1008,790 1014,776 1030,774 Z" fill="#3B6EF6" />
+      <path d="M 1038,780 C 1072,782 1118,814 1156,858 C 1122,828 1076,798 1038,780 Z" fill="#60A5FA" opacity="0.72" />
+      <path d="M 1014,782 C 1024,770 1044,768 1060,774" fill="none" stroke="#1E40AF" stroke-width="5" stroke-linecap="round" />
+    </g>
+  </g>
+
+  
+  <g id="layer-scarf">
+    <path d="M 564,798 C 646,848 794,846 904,778 C 978,732 1036,664 1072,592 L 1052,580 C 1014,650 958,714 888,758 C 788,820 650,822 574,776 Z" fill="#172554" opacity="0.22" />
+
+    
+    <g id="scarf-tail-lower">
+      <g stroke="#B91C1C" stroke-width="6.5" stroke-linecap="round">
+        <line x1="1192" y1="680" x2="1224" y2="684" />
+        <line x1="1189" y1="694" x2="1222" y2="699" />
+        <line x1="1185" y1="708" x2="1218" y2="714" />
+        <line x1="1180" y1="722" x2="1212" y2="729" />
+      </g>
+      <g stroke="#F59E0B" stroke-width="6.5" stroke-linecap="round">
+        <line x1="1190" y1="687" x2="1220" y2="691" />
+        <line x1="1183" y1="715" x2="1214" y2="721" />
+      </g>
+      <path d="M 1018,618 C 1076,650 1138,670 1198,676 L 1184,734 C 1114,724 1048,696 992,654 Z" fill="#B91C1C" />
+      <g clip-path="url(#clip-scarf-tail-bottom)">
+        <polygon points="1032,610 1064,625 1042,695 1010,680" fill="#F59E0B" />
+        <polygon points="1096,640 1128,652 1106,725 1074,714" fill="#F59E0B" />
+        <polygon points="1156,658 1186,668 1168,742 1138,732" fill="#F59E0B" />
+        <path d="M 1002,620 L 1205,692 L 1195,744 L 985,660 Z" fill="#7F1D1D" opacity="0.16" />
+      </g>
+    </g>
+
+    
+    <g id="scarf-tail-upper">
+      <g stroke="#B91C1C" stroke-width="6.5" stroke-linecap="round">
+        <line x1="1202" y1="570" x2="1235" y2="562" />
+        <line x1="1206" y1="584" x2="1240" y2="577" />
+        <line x1="1210" y1="598" x2="1244" y2="592" />
+        <line x1="1214" y1="612" x2="1247" y2="607" />
+      </g>
+      <g stroke="#F59E0B" stroke-width="6.5" stroke-linecap="round">
+        <line x1="1204" y1="577" x2="1237" y2="570" />
+        <line x1="1212" y1="605" x2="1244" y2="599" />
+      </g>
+      <path d="M 1038,572 C 1098,582 1152,580 1205,565 L 1222,626 C 1158,642 1092,638 1026,620 Z" fill="#B91C1C" />
+      <g clip-path="url(#clip-scarf-tail-top)">
+        <polygon points="1062,562 1094,565 1084,642 1052,638" fill="#F59E0B" />
+        <polygon points="1126,564 1158,562 1150,642 1118,644" fill="#F59E0B" />
+        <polygon points="1184,558 1212,554 1214,634 1184,638" fill="#F59E0B" />
+        <path d="M 1035,574 C 1096,584 1150,582 1205,567 L 1208,580 C 1152,594 1096,596 1035,586 Z" fill="#FEF08A" opacity="0.16" />
+      </g>
+    </g>
+
+    
+    <g id="scarf-neck-wrap">
+      <path d="M 556,746 C 632,788 776,784 880,715 C 942,672 992,610 1022,554 L 1068,584 C 1032,658 972,728 896,775 C 782,844 636,844 558,794 C 546,786 544,752 556,746 Z" fill="#B91C1C" />
+      <g clip-path="url(#clip-scarf-loop)">
+        <polygon points="562,732 592,744 568,816 538,804" fill="#F59E0B" />
+        <polygon points="628,744 660,754 632,834 598,822" fill="#F59E0B" />
+        <polygon points="702,756 736,756 722,842 686,842" fill="#F59E0B" />
+        <polygon points="784,746 818,736 826,824 790,834" fill="#F59E0B" />
+        <polygon points="866,706 898,686 928,768 894,788" fill="#F59E0B" />
+        <polygon points="944,644 972,614 1018,684 988,714" fill="#F59E0B" />
+        <polygon points="1002,570 1024,540 1082,586 1058,616" fill="#F59E0B" />
+        <path d="M 550,780 C 632,828 778,826 888,760 C 964,712 1022,644 1058,572 L 1076,588 C 1038,664 978,736 900,784 C 784,852 632,852 548,800 Z" fill="#7F1D1D" opacity="0.24" />
+      </g>
+      <path d="M 1014,560 C 1036,554 1064,568 1068,592 C 1064,616 1040,628 1016,618 C 1002,610 998,574 1014,560 Z" fill="#B91C1C" />
+      <path d="M 1022,564 C 1040,560 1058,572 1060,590 C 1054,578 1038,570 1022,564 Z" fill="#F59E0B" opacity="0.90" />
+    </g>
+  </g>
+
+  
+  <g id="layer-santa-hat">
+    <path d="M 818,484 C 878,478 976,506 1042,570 C 1050,578 1036,592 1022,584 C 958,532 878,504 818,502 Z" fill="#1E3A8A" opacity="0.24" />
+
+    <path d="M 844,474              C 864,398 944,352 1016,368              C 1078,382 1104,444 1116,498              L 1078,510              C 1064,478 1052,458 1034,448              C 1040,480 1042,512 1032,548              Z" fill="#DC2626" />
+
+    <path d="M 862,454 C 884,400 946,368 1004,378 C 1032,382 1052,396 1066,416 C 1042,398 1012,390 978,396 C 926,404 886,426 862,454 Z" fill="#EF4444" opacity="0.65" />
+
+    <path d="M 1030,444 C 1052,454 1068,476 1080,508 L 1040,526 C 1042,494 1038,468 1030,444 Z" fill="#991B1B" opacity="0.42" />
+
+    <g id="santa-hat-pompom">
+      <circle cx="1110" cy="518" r="32" fill="#F8FAFC" />
+      <path d="M 1082,528 C 1090,548 1122,552 1136,532 C 1128,544 1098,548 1082,528 Z" fill="#E2E8F0" />
+      <circle cx="1101" cy="506" r="10" fill="#FFFFFF" opacity="0.85" />
+    </g>
+
+    <g id="santa-hat-trim">
+      <path d="M 820,474                C 810,458 828,438 848,444                C 860,428 888,430 900,446                C 920,434 950,444 958,464                C 982,458 1006,474 1008,498                C 1032,498 1050,518 1046,540                C 1064,548 1064,574 1042,580                C 1024,586 1006,576 998,562                C 976,570 952,556 946,538                C 924,542 900,530 894,512                C 870,518 846,508 838,492                C 824,496 814,486 820,474 Z" fill="#F8FAFC" />
+      <path d="M 826,484 C 840,496 858,494 870,488 C 882,506 906,512 924,504 C 934,524 958,534 978,528 C 988,550 1012,562 1032,556 C 1044,566 1056,564 1060,556 C 1064,570 1054,580 1038,580 C 1022,580 1010,570 1002,562 C 980,570 956,556 950,538 C 928,542 904,530 898,512 C 874,518 850,508 842,492 C 832,494 826,490 826,484 Z" fill="#E2E8F0" />
+    </g>
+  </g>
+
+  
+  <g id="layer-water-spout">
+    
+    <path d="M 747,478              C 744,414 732,356 700,328              C 668,300 618,298 588,326              C 574,340 584,362 604,354              C 634,342 670,348 694,370              C 670,356 636,356 616,374              C 604,386 618,402 634,394              C 658,382 692,384 718,408              C 732,422 740,448 743,478 Z" fill="#38BDF8" />
+
+    
+    <path d="M 763,478              C 766,414 778,356 810,328              C 842,300 892,298 922,326              C 936,340 926,362 906,354              C 876,342 840,348 816,370              C 840,356 874,356 894,374              C 906,386 892,402 876,394              C 852,382 818,384 792,408              C 778,422 770,448 767,478 Z" fill="#38BDF8" />
+
+    
+    <path d="M 744,478              C 744,404 738,334 714,288              C 702,268 714,252 730,262              C 744,272 750,300 755,334              C 760,300 766,272 780,262              C 796,252 808,268 796,288              C 772,334 766,404 766,478 Z" fill="#38BDF8" />
+
+    
+    <path d="M 752,468 C 752,406 746,344 726,294 C 734,306 746,342 752,468 Z" fill="#BAE6FD" />
+    <path d="M 758,468 C 758,406 764,344 784,294 C 776,306 764,342 758,468 Z" fill="#BAE6FD" />
+    <path d="M 602,332 C 626,310 666,310 694,328 C 666,318 630,320 602,332 Z" fill="#BAE6FD" />
+    <path d="M 908,332 C 884,310 844,310 816,328 C 844,318 880,320 908,332 Z" fill="#BAE6FD" />
+
+    
+    <path d="M 684,254 C 672,240 654,244 652,258 C 650,270 666,276 684,254 Z" fill="#38BDF8" />
+    <path d="M 826,254 C 838,240 856,244 858,258 C 860,270 844,276 826,254 Z" fill="#38BDF8" />
+    <path d="M 558,354 C 542,362 536,378 546,386 C 556,394 570,382 558,354 Z" fill="#38BDF8" />
+    <path d="M 936,282 C 950,274 964,284 960,298 C 956,310 940,308 936,282 Z" fill="#38BDF8" />
+
+    <circle cx="592" cy="296" r="8" fill="#7DD3FC" />
+    <circle cx="916" cy="288" r="8" fill="#7DD3FC" />
+    <circle cx="628" cy="424" r="6" fill="#38BDF8" />
+    <circle cx="848" cy="402" r="5.5" fill="#7DD3FC" />
+    <circle cx="716" cy="234" r="5.5" fill="#BAE6FD" />
+    <circle cx="794" cy="234" r="5.5" fill="#BAE6FD" />
+    <circle cx="546" cy="316" r="5" fill="#7DD3FC" />
+    <circle cx="974" cy="336" r="5" fill="#7DD3FC" />
+  </g>
+
+  
+  <g id="layer-spout-snowflakes">
+    <use href="#snowflake-crisp" transform="translate(612, 222) scale(0.95) rotate(10)" color="#FFFFFF" />
+    <use href="#snowflake-crisp" transform="translate(898, 222) scale(0.95) rotate(-10)" color="#FFFFFF" />
+    <use href="#snowflake-crisp" transform="translate(662, 416) scale(0.76) rotate(18)" color="#F8FAFC" />
+    <use href="#snowflake-crisp" transform="translate(1012, 282) scale(0.76) rotate(-18)" color="#F8FAFC" />
+    <use href="#snowflake-crisp" transform="translate(508, 286) scale(0.68) rotate(5)" color="#E0F2FE" />
+  </g>
+
+  
+  <g id="layer-glowing-star">
+    <circle cx="755" cy="166" r="122" fill="url(#star-halo-outer)" />
+    <circle cx="755" cy="166" r="72" fill="url(#star-halo-inner)" />
+
+    <g id="christmas-star-body">
+      <polygon points="755,112 769,147 806,149 777,172 787,210 755,188 723,210 733,172 704,149 741,147" fill="#FBBF24" />
+      <polygon points="755,166 755,112 741,147" fill="#FEF08A" />
+      <polygon points="755,166 704,149 741,147" fill="#FDE047" />
+      <polygon points="755,166 704,149 733,172" fill="#FBBF24" />
+      <polygon points="755,166 755,112 769,147" fill="#FCD34D" />
+      <polygon points="755,166 806,149 769,147" fill="#FBBF24" />
+      <polygon points="755,166 806,149 777,172" fill="#F59E0B" />
+      <polygon points="755,166 787,210 777,172" fill="#D97706" />
+      <polygon points="755,166 787,210 755,188" fill="#F59E0B" />
+      <polygon points="755,166 723,210 755,188" fill="#D97706" />
+      <polygon points="755,166 723,210 733,172" fill="#F59E0B" />
+    </g>
+
+    <use href="#twinkle-4pt" transform="translate(828, 120) scale(0.68)" fill="#FDE047" />
+    <use href="#twinkle-4pt" transform="translate(682, 128) scale(0.48)" fill="#FEF08A" />
+    <circle cx="816" cy="196" r="4" fill="#FDE047" />
+    <circle cx="696" cy="192" r="3.5" fill="#FDE047" />
+  </g>
+
+  
+  <g id="layer-ocean-front">
+    <path d="M 0,858 C 145,832 290,852 440,872 C 595,892 735,846 895,856 C 1065,866 1210,896 1375,858 C 1545,818 1720,842 1920,866 L 1920,1080 L 0,1080 Z" fill="url(#wave-mid-grad)" />
+    <path d="M 0,858 C 145,832 290,852 440,872 C 595,892 735,846 895,856 C 1065,866 1210,896 1375,858 C 1545,818 1720,842 1920,866" fill="none" stroke="#38BDF8" stroke-width="4" opacity="0.28" />
+
+    <path d="M 0,926 C 170,906 320,938 495,942 C 675,946 815,896 995,914 C 1175,932 1320,956 1500,924 C 1665,894 1805,914 1920,932 L 1920,1080 L 0,1080 Z" fill="url(#wave-front-grad)" />
+    <path d="M 0,926 C 170,906 320,938 495,942 C 675,946 815,896 995,914 C 1175,932 1320,956 1500,924 C 1665,894 1805,914 1920,932" fill="none" stroke="#22D3EE" stroke-width="3.5" opacity="0.20" />
+
+    <path d="M 240,892 C 315,882 390,894 455,910" fill="none" stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round" opacity="0.22" />
+    <path d="M 1190,900 C 1270,908 1350,894 1430,874" fill="none" stroke="#38BDF8" stroke-width="3.5" stroke-linecap="round" opacity="0.22" />
+    <path d="M 745,968 C 825,952 910,952 985,966" fill="none" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" opacity="0.16" />
+    <path d="M 1570,964 C 1650,950 1735,952 1810,966" fill="none" stroke="#38BDF8" stroke-width="3" stroke-linecap="round" opacity="0.16" />
+  </g>
+</svg>

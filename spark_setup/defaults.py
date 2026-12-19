@@ -1,0 +1,162 @@
+"""Canonical defaults, thresholds, and verified profiles for 2x DGX Spark 1214."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+# Exit codes for CLI and doctor
+EXIT_OK = 0
+EXIT_FAIL = 1
+EXIT_USAGE = 2
+EXIT_WARN_STRICT = 3
+
+# Default container runtime: Podman first, Docker optional
+DEFAULT_RUNTIME = "podman"
+VALID_RUNTIMES = ("podman", "docker", "auto")
+DEFAULT_CDI_GPU_DEVICE = "nvidia.com/gpu=all"
+DEFAULT_PODMAN_SECURITY_OPT = "label=disable"
+
+# Pinned TensorFold fork reference (audited v1214-spark-rc2.3 release tag)
+DEFAULT_TENSORFOLD_FORK_URL = "https://github.com/Gdetrane/TensorFold.git"
+DEFAULT_TENSORFOLD_FORK_TAG = "v1214-spark-rc2.3"
+DEFAULT_IMAGE = "localhost/tensorfold-dsv41:v1214-spark-rc2.3"
+DEFAULT_CONTAINER_NAME = "tensorfold-dsv41-1214"
+
+# Verified production recipe defaults (Direct-FP8 2.56 bpw 37L + E-Means 4-bit LUT)
+DEFAULT_WEIGHT_PROFILE = "direct-fp8-1214-37L"
+DEFAULT_MODE = "direct-fp8"
+VALID_MODES = ("direct-fp8", "exl3")
+
+# Live HuggingFace repo IDs (plug-and-play Direct-FP8 weight pack + official Engram source)
+DEFAULT_HF_WEIGHTS_REPO = "mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8"
+DEFAULT_OFFICIAL_ENGRAM_REPO = "deepseek-ai/DeepSeek-V4.1-Flash-1214"
+HF_PACKAGE_SUBDIRS = (
+    "tables",
+    "kit",
+    "dense-overlay",
+    "rank-cache",
+    "tfpw",
+)
+HF_OPTIONAL_ADAPTER_SUBDIR = "adapters/sushi-dsv41-loop-v1"
+HF_OPTIONAL_LITETREE_FILE = "adapters/litetree_dspark_v1.bin"
+OFFICIAL_ENGRAM_SHARDS = (
+    "model-00047-of-00048.safetensors",
+    "model-00048-of-00048.safetensors",
+)
+DENSE_OVERLAY_VISION_SHARD = "model-vision.safetensors"
+RANK0_CACHE_GLOB = "rank0of2-*.bin"
+RANK1_CACHE_GLOB = "rank1of2-*.bin"
+
+# Serving defaults (v1214-spark-rc2.3: native 1M context, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill)
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 8888
+DEFAULT_SERVED_NAME = "DeepSeek-V4.1-Flash-1214"
+DEFAULT_CONTEXT_TOKENS = 1048576
+DEFAULT_KV_POOL_TOKENS = 1572864
+DEFAULT_STREAMS = 4
+DEFAULT_MAX_TOKENS = 32768
+DEFAULT_PROMPT_CACHE_GIB = 4
+DEFAULT_PROMPT_CACHE_GRID = 512
+VALID_PROMPT_CACHE_GRIDS = (256, 512, 1024, 2048)
+DEFAULT_DECODE_CACHE_COMMIT = True
+DEFAULT_VISION_PREP_CACHE = True
+DEFAULT_VISION_PREP_CACHE_MIB = 256
+DEFAULT_PREFILL_INTERLEAVE_CHUNK = 1024
+DEFAULT_PREFILL_INTERLEAVE_MS = 50
+DEFAULT_SLAB_INIT_HEADROOM = 16384
+DEFAULT_NVME_SPILL_GIB = 128
+DEFAULT_SPILL_MIN_TOKENS = 4096
+DEFAULT_MOE_TOP_P = 1.0
+DEFAULT_GRAPH_CAP = 512
+
+# RoCEv2 dual-rail defaults (RFC 5737 TEST-NET-2 placeholders; replace with your direct-attach QSFP IPv4s)
+DEFAULT_MASTER_ADDR = "198.51.100.10"
+DEFAULT_WORKER_ADDR = "198.51.100.11"
+DEFAULT_MASTER_PORT = 29620
+DEFAULT_SOCKET_IFNAME = "enp1s0f1np1"
+DEFAULT_RDMA_HCAS = "rocep1s0f1,roceP2p1s0f1"
+DEFAULT_RDMA_GID_INDEX = 3
+
+# Experimental adaptive 3-depth looping (D = 1 / 2 / 3) defaults (OFF by default)
+VALID_LOOP_MODES = ("off", "auto", "always")
+VALID_LOOP_DEPTHS = (1, 2, 3)
+DEFAULT_LOOP_MODE = "off"
+DEFAULT_LOOP_DEPTH = 1
+DEFAULT_LOOP_AUTO_ONLY = True
+DEFAULT_LOOP_THINK_ONLY = True
+DEFAULT_LOOP_MIN_THINK_TOKENS = 128
+DEFAULT_LOOP_MVT_T1 = (2700, 275)
+DEFAULT_LOOP_MVT_T2 = (3320, 327)
+DEFAULT_LOOP_MVT_T3 = (3848, 600)
+
+# Optional spark-attic (GB10 display memory carveout) defaults
+DEFAULT_DRM_CARD = "/dev/dri/card0"
+DEFAULT_CARVEOUT_MIB = 1792
+
+# Minimum system & storage thresholds for doctor
+MIN_DGX_OS_VERSION = (7, 2, 0)
+RECOMMENDED_DGX_OS_VERSION = (7, 6, 0)
+MIN_KERNEL_VERSION = (6, 14, 0)
+MIN_DRIVER_VERSION = (580, 0, 0)
+MIN_CUDA_VERSION = (12, 8)
+MIN_UMA_TOTAL_GIB = 115.0
+MIN_IDLE_MEM_AVAIL_GIB = 95.0
+WARN_RUNNING_MEM_AVAIL_GIB = 10.0
+MAX_CLOCK_DELTA_MHZ = 50
+MIN_ROCE_RATE_GBPS = 100.0
+RECOMMENDED_MTU = 4096
+
+# Storage requirements (GiB) per node (rank-split steady state, excl. OS/container/download cache)
+WEIGHTS_FOOTPRINT_GIB = 90.0  # 75.29 GiB TFPW + 12.98 GiB rank-cache + 0.97 dense-overlay + 0.62 kit + 0.13 adapters
+ENGRAM_FOOTPRINT_GIB = 189.1  # Official DeepSeek-V4.1-Flash-1214 shards 47-48
+NVME_SPILL_DEFAULT_GIB = 128.0
+STORAGE_HEADROOM_GIB = 20.0
+
+
+@dataclass(frozen=True)
+class WeightProfileSpec:
+    """Describes a verified weight pack profile."""
+
+    name: str
+    mode: str
+    env_profile: str
+    tfpw_mount: str
+    tfpw_gib: float
+    default_context: int
+    default_kv_pool: int
+    default_prompt_cache_gib: int
+    supports_looping: bool
+    status: str
+    description: str
+
+
+WEIGHT_PROFILES: dict[str, WeightProfileSpec] = {
+    "direct-fp8-1214-37L": WeightProfileSpec(
+        name="direct-fp8-1214-37L",
+        mode="direct-fp8",
+        env_profile="engine/env.direct-fp8-1214.example",
+        tfpw_mount="/tfpw",
+        tfpw_gib=75.29,
+        default_context=1048576,
+        default_kv_pool=1572864,
+        default_prompt_cache_gib=4,
+        supports_looping=True,
+        status="recommended",
+        description=(
+            "Recommended plug-and-play Direct-FP8 pack: 2.56 bpw 37L MoE (Meta FAIR E-Means 4-bit LUT) "
+            "+ pre-built TP2 EXL3 rank-cache + v1214-spark-rc2.3 KV-slab & adaptive @auto defaults @ native 1M ctx"
+        ),
+    ),
+    "exl3": WeightProfileSpec(
+        name="exl3",
+        mode="exl3",
+        env_profile="engine/env.direct-fp8-1214.example",
+        tfpw_mount="",
+        tfpw_gib=95.9,
+        default_context=524288,
+        default_kv_pool=1048576,
+        default_prompt_cache_gib=0,
+        supports_looping=False,
+        status="baseline",
+        description="Pure EXL3 v3 2.9 bpw baseline (~95.9 GiB/rank, tighter UMA headroom)",
+    ),
+}
