@@ -17,6 +17,9 @@ from .defaults import (
     DEFAULT_CONTEXT_TOKENS,
     DEFAULT_DECODE_CACHE_COMMIT,
     DEFAULT_DRM_CARD,
+    DEFAULT_ENGINE_MALLOC_TUNING,
+    DEFAULT_ENGINE_NCCL_TRIM,
+    DEFAULT_ENGRAM_AIO_TIMEOUT_MS,
     DEFAULT_GRAPH_CAP,
     DEFAULT_HF_WEIGHTS_REPO,
     DEFAULT_HOST,
@@ -41,12 +44,15 @@ from .defaults import (
     DEFAULT_PORT,
     DEFAULT_PREFILL_INTERLEAVE_CHUNK,
     DEFAULT_PREFILL_INTERLEAVE_MS,
+    DEFAULT_PREIMAGE_MARK,
     DEFAULT_PROMPT_CACHE_GIB,
     DEFAULT_PROMPT_CACHE_GRID,
     DEFAULT_RDMA_GID_INDEX,
     DEFAULT_RDMA_HCAS,
     DEFAULT_RUNTIME,
     DEFAULT_SERVED_NAME,
+    DEFAULT_SERVER_DSML_NESTED,
+    DEFAULT_SERVER_KEEP_NONE_TOOLS,
     DEFAULT_SLAB_INIT_HEADROOM,
     DEFAULT_SOCKET_IFNAME,
     DEFAULT_SPILL_MIN_TOKENS,
@@ -179,7 +185,7 @@ class ClusterConfig:
     engram_repo: str = DEFAULT_OFFICIAL_ENGRAM_REPO
     env_profile: str = "engine/env.direct-fp8-1214.example"
 
-    # Serving parameters (v1214-spark-rc2.3: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill, lossless MoE)
+    # Serving parameters (v1214-spark-rc2.4: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill, lossless MoE)
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     served_name: str = DEFAULT_SERVED_NAME
@@ -201,6 +207,12 @@ class ClusterConfig:
     vision_enabled: bool = True
     vision_prep_cache: bool = DEFAULT_VISION_PREP_CACHE
     vision_prep_cache_mib: int = DEFAULT_VISION_PREP_CACHE_MIB
+    engine_nccl_trim: bool = DEFAULT_ENGINE_NCCL_TRIM
+    engine_malloc_tuning: bool = DEFAULT_ENGINE_MALLOC_TUNING
+    tf_ds_engram_aio_timeout_ms: int = DEFAULT_ENGRAM_AIO_TIMEOUT_MS
+    tf_server_keep_none_tools: bool = DEFAULT_SERVER_KEEP_NONE_TOOLS
+    tf_server_dsml_nested: bool = DEFAULT_SERVER_DSML_NESTED
+    tf_ds_preimage_mark: bool = DEFAULT_PREIMAGE_MARK
 
     # Storage paths on rank 0 (head Spark) — zero-build live HF layout
     r0_model_dir: str = "/srv/models/dsv41-1214-dense-overlay"
@@ -342,6 +354,10 @@ class ClusterConfig:
             errors.append(f"SPILL_MIN_TOKENS must be >= 0, got {self.spill_min_tokens}")
         if self.vision_prep_cache_mib < 0:
             errors.append(f"VISION_PREP_CACHE_MIB must be >= 0, got {self.vision_prep_cache_mib}")
+        if self.tf_ds_engram_aio_timeout_ms < 0:
+            errors.append(
+                f"TF_DS_ENGRAM_AIO_TIMEOUT_MS must be >= 0, got {self.tf_ds_engram_aio_timeout_ms}"
+            )
         if not (0.0 < self.moe_top_p <= 1.0):
             errors.append(f"MOE_TOP_P must be in (0.0, 1.0], got {self.moe_top_p}")
         if self.loop_mode not in VALID_LOOP_MODES:
@@ -413,7 +429,7 @@ class ClusterConfig:
             f"HF_WEIGHTS_REPO={_env_quote(self.hf_weights_repo)}",
             f"ENGRAM_REPO={_env_quote(self.engram_repo)}",
             "",
-            "# Serving defaults (v1214-spark-rc2.3: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill)",
+            "# Serving defaults (v1214-spark-rc2.4: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill)",
             f"HOST={_env_quote(self.host)}",
             f"PORT={_env_quote(str(self.port))}",
             f"SERVED_NAME={_env_quote(self.served_name)}",
@@ -435,6 +451,12 @@ class ClusterConfig:
             f"VISION_ENABLED={_env_quote('1' if self.vision_enabled else '0')}",
             f"VISION_PREP_CACHE={_env_quote('1' if self.vision_prep_cache else '0')}",
             f"VISION_PREP_CACHE_MIB={_env_quote(str(self.vision_prep_cache_mib))}",
+            f"ENGINE_NCCL_TRIM={_env_quote('1' if self.engine_nccl_trim else '0')}",
+            f"ENGINE_MALLOC_TUNING={_env_quote('1' if self.engine_malloc_tuning else '0')}",
+            f"TF_DS_ENGRAM_AIO_TIMEOUT_MS={_env_quote(str(self.tf_ds_engram_aio_timeout_ms))}",
+            f"TF_SERVER_KEEP_NONE_TOOLS={_env_quote('1' if self.tf_server_keep_none_tools else '0')}",
+            f"TF_SERVER_DSML_NESTED={_env_quote('1' if self.tf_server_dsml_nested else '0')}",
+            f"TF_DS_PREIMAGE_MARK={_env_quote('1' if self.tf_ds_preimage_mark else '0')}",
             "",
             "# Model artifacts on rank 0 (head Spark) — zero-build live HF layout",
             f"R0_MODEL_DIR={_env_quote(self.r0_model_dir)}",
@@ -571,6 +593,21 @@ class ClusterConfig:
         if "VISION_PREP_CACHE" in raw:
             cfg.vision_prep_cache = _as_bool(raw["VISION_PREP_CACHE"], cfg.vision_prep_cache)
         cfg.vision_prep_cache_mib = _as_int(raw.get("VISION_PREP_CACHE_MIB"), cfg.vision_prep_cache_mib)
+        if "ENGINE_NCCL_TRIM" in raw:
+            cfg.engine_nccl_trim = _as_bool(raw["ENGINE_NCCL_TRIM"], cfg.engine_nccl_trim)
+        if "ENGINE_MALLOC_TUNING" in raw:
+            cfg.engine_malloc_tuning = _as_bool(raw["ENGINE_MALLOC_TUNING"], cfg.engine_malloc_tuning)
+        cfg.tf_ds_engram_aio_timeout_ms = _as_int(
+            raw.get("TF_DS_ENGRAM_AIO_TIMEOUT_MS"), cfg.tf_ds_engram_aio_timeout_ms
+        )
+        if "TF_SERVER_KEEP_NONE_TOOLS" in raw:
+            cfg.tf_server_keep_none_tools = _as_bool(
+                raw["TF_SERVER_KEEP_NONE_TOOLS"], cfg.tf_server_keep_none_tools
+            )
+        if "TF_SERVER_DSML_NESTED" in raw:
+            cfg.tf_server_dsml_nested = _as_bool(raw["TF_SERVER_DSML_NESTED"], cfg.tf_server_dsml_nested)
+        if "TF_DS_PREIMAGE_MARK" in raw:
+            cfg.tf_ds_preimage_mark = _as_bool(raw["TF_DS_PREIMAGE_MARK"], cfg.tf_ds_preimage_mark)
 
         for env_key, attr in (
             ("R0_MODEL_DIR", "r0_model_dir"),

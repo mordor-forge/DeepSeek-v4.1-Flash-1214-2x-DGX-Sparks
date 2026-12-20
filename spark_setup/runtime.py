@@ -77,7 +77,7 @@ def build_serving_env_map(
     *,
     repo_root: Path | None = None,
 ) -> dict[str, str]:
-    """Merge base env profile + verified v1214-spark-rc2.3 serving overrides."""
+    """Merge base env profile + verified v1214-spark-rc2.4 serving overrides."""
     env: dict[str, str] = {}
 
     # 1. Load checked-in env profile if available (for Direct-FP8 modes)
@@ -88,7 +88,7 @@ def build_serving_env_map(
         if prof_path.is_file():
             env.update(parse_env_file(prof_path))
 
-    # 2. Core RDMA, NCCL, and v1214-spark-rc2.3 serving pool env vars
+    # 2. Core RDMA, NCCL, and v1214-spark-rc2.4 serving pool env vars
     env.update(
         {
             "HF_HUB_OFFLINE": "1",
@@ -117,8 +117,31 @@ def build_serving_env_map(
             "TF_DS_VISION": "1" if cfg.vision_enabled else "0",
             "TF_DS_VISION_PREP_CACHE": "1" if (cfg.vision_enabled and cfg.vision_prep_cache) else "0",
             "TF_DS_VISION_PREP_CACHE_MIB": str(cfg.vision_prep_cache_mib),
+            "TF_DS_ENGRAM_AIO_TIMEOUT_MS": str(cfg.tf_ds_engram_aio_timeout_ms),
+            "TF_SERVER_KEEP_NONE_TOOLS": "1" if cfg.tf_server_keep_none_tools else "0",
+            "TF_SERVER_DSML_NESTED": "1" if cfg.tf_server_dsml_nested else "0",
+            "TF_DS_PREIMAGE_MARK": "1" if cfg.tf_ds_preimage_mark else "0",
         }
     )
+
+    # 2b. Verified v1214-spark-rc2.4 UMA memory reclaim (NCCL shmem trim + glibc malloc arena cap)
+    if cfg.engine_nccl_trim:
+        env.setdefault("NCCL_MAX_NCHANNELS", "4")
+        env.setdefault("NCCL_BUFFSIZE", "2097152")
+        env.setdefault("NCCL_PROTO", "Simple")
+    else:
+        env.pop("NCCL_MAX_NCHANNELS", None)
+        env.pop("NCCL_BUFFSIZE", None)
+        env.pop("NCCL_PROTO", None)
+
+    if cfg.engine_malloc_tuning:
+        env.setdefault("MALLOC_ARENA_MAX", "2")
+        env.setdefault("MALLOC_MMAP_THRESHOLD_", "131072")
+        env.setdefault("MALLOC_TRIM_THRESHOLD_", "131072")
+    else:
+        env.pop("MALLOC_ARENA_MAX", None)
+        env.pop("MALLOC_MMAP_THRESHOLD_", None)
+        env.pop("MALLOC_TRIM_THRESHOLD_", None)
 
     # 3. Direct-FP8 weight mount path
     if cfg.mode != "exl3":

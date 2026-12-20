@@ -8,7 +8,7 @@ CFG="${CONFIG_ENV:-$REPO_DIR/scripts/config.env}"
 
 RUNTIME="podman"
 FORK_URL="https://github.com/Gdetrane/TensorFold.git"
-FORK_TAG="v1214-spark-rc2.3"
+FORK_TAG="v1214-spark-rc2.4"
 IMAGE=""
 IMAGE_EXPLICIT=0
 CONTAINERFILE="$SCRIPT_DIR/Containerfile"

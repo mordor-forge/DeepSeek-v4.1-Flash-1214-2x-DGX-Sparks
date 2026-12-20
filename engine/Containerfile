@@ -13,7 +13,7 @@
 #   ./scripts/spark-setup build-engine --runtime podman
 #   ./scripts/spark-setup build-engine --runtime docker
 # Or directly:
-#   ./engine/build_engine.sh --runtime podman --fork-tag v1214-spark-rc2.3
+#   ./engine/build_engine.sh --runtime podman --fork-tag v1214-spark-rc2.4
 #
 # No GPU is required during image build (CPU-only nvcc + Zig 0.17.0 compilation).
 
@@ -25,7 +25,7 @@ ARG ZIG_MIRRORS="https://zig.linus.dev/zig"
 ARG SM=121
 ARG BUILD_JOBS=0
 ARG TENSORFOLD_FORK_URL=https://github.com/Gdetrane/TensorFold.git
-ARG TENSORFOLD_FORK_TAG=v1214-spark-rc2.3
+ARG TENSORFOLD_FORK_TAG=v1214-spark-rc2.4
 
 FROM ${BASE_IMAGE} AS builder
 

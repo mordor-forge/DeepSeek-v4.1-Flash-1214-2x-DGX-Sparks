@@ -135,6 +135,17 @@ class ShellAgnosticSshTests(unittest.TestCase):
             self.assertIn("TF_DS_VISION_PREP_CACHE_MIB=256", tokens_podman)
             self.assertIn("TF_DS_PREFILL_INTERLEAVE_CHUNK=1024", tokens_podman)
             self.assertIn("TF_DS_PREFILL_INTERLEAVE_MS=50", tokens_podman)
+            self.assertIn("NCCL_MAX_NCHANNELS=4", tokens_podman)
+            self.assertIn("NCCL_BUFFSIZE=2097152", tokens_podman)
+            self.assertIn("NCCL_PROTO=Simple", tokens_podman)
+            self.assertIn("MALLOC_ARENA_MAX=2", tokens_podman)
+            self.assertIn("MALLOC_MMAP_THRESHOLD_=131072", tokens_podman)
+            self.assertIn("MALLOC_TRIM_THRESHOLD_=131072", tokens_podman)
+            self.assertIn("TF_DS_ENGRAM_AIO_TIMEOUT_MS=30000", tokens_podman)
+            self.assertIn("TF_SERVER_KEEP_NONE_TOOLS=1", tokens_podman)
+            self.assertIn("TF_SERVER_DSML_NESTED=1", tokens_podman)
+            self.assertIn("TF_DS_PREIMAGE_MARK=1", tokens_podman)
+            self.assertFalse(any("TF_DS_WEIGHT_ARENA_PACK" in tok for tok in tokens_podman))
 
             res_docker = subprocess.run(
                 [str(ROOT / "scripts" / "start_1214.sh"), "--config", str(cfg_path), "--runtime", "docker", "--dry-run"],
@@ -155,6 +166,39 @@ class ShellAgnosticSshTests(unittest.TestCase):
             )
             self.assertEqual(res_stop.returncode, 0, res_stop.stderr)
             self.assertIn("podman", res_stop.stdout)
+
+            # Verify rc2.4 knobs can be cleanly disabled in start_1214.sh
+            cfg_off = ClusterConfig(
+                engine_nccl_trim=False,
+                engine_malloc_tuning=False,
+                tf_ds_engram_aio_timeout_ms=0,
+                tf_server_keep_none_tools=False,
+                tf_server_dsml_nested=False,
+                tf_ds_preimage_mark=False,
+            )
+            cfg_off_path = Path(td) / "config_off.env"
+            cfg_off.save_env(cfg_off_path)
+            res_off = subprocess.run(
+                [str(ROOT / "scripts" / "start_1214.sh"), "--config", str(cfg_off_path), "--runtime", "podman", "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_off.returncode, 0, res_off.stderr)
+            toks_off = shlex.split(res_off.stdout, comments=True)
+            for absent in (
+                "NCCL_MAX_NCHANNELS=4",
+                "NCCL_BUFFSIZE=2097152",
+                "NCCL_PROTO=Simple",
+                "MALLOC_ARENA_MAX=2",
+                "MALLOC_MMAP_THRESHOLD_=131072",
+                "MALLOC_TRIM_THRESHOLD_=131072",
+            ):
+                self.assertNotIn(absent, toks_off)
+            self.assertIn("TF_DS_ENGRAM_AIO_TIMEOUT_MS=0", toks_off)
+            self.assertIn("TF_SERVER_KEEP_NONE_TOOLS=0", toks_off)
+            self.assertIn("TF_SERVER_DSML_NESTED=0", toks_off)
+            self.assertIn("TF_DS_PREIMAGE_MARK=0", toks_off)
 
             # Verify no spill mount/dir when NVME_SPILL_GIB=0, and looping D=3 + carveout + LiteTree in start_1214.sh
             cfg_loop = ClusterConfig(
@@ -201,7 +245,7 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
         rt_none = resolve_runtime("auto", which_fn=lambda _name: None)
         self.assertEqual(rt_none.flavor, "podman")
 
-    def test_podman_vs_docker_rank0_and_rank1_flags_and_rc23_defaults(self) -> None:
+    def test_podman_vs_docker_rank0_and_rank1_flags_and_rc24_defaults(self) -> None:
         cfg = ClusterConfig()
         rt_podman = resolve_runtime("podman")
         r0_p = build_rank0_run_argv(cfg, rt_podman, api_key_host_path="/tmp/fake-api-key", repo_root=ROOT)
@@ -212,7 +256,7 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
         self.assertIn("label=disable", r0_p)
         self.assertNotIn("--gpus", r0_p)
 
-        # Verify v1214-spark-rc2.3 1M ctx, 1.5M KV pool, slab headroom, grid, vision cache, interleave, symmetric spill
+        # Verify v1214-spark-rc2.4 1M ctx, 1.5M KV pool, slab headroom, grid, vision cache, interleave, symmetric spill, and rc2.4 hardening/UMA reclaim
         for cmd in (r0_p, r1_p):
             self.assertIn("TF_DS_WINDOW=1048576", cmd)
             self.assertIn("TF_DS_POOL=1572864", cmd)
@@ -225,16 +269,27 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
             self.assertIn("TF_DS_PREFILL_INTERLEAVE_MS=50", cmd)
             self.assertIn("TF_DS_VISION_PREP_CACHE=1", cmd)
             self.assertIn("TF_DS_VISION_PREP_CACHE_MIB=256", cmd)
+            self.assertIn("NCCL_MAX_NCHANNELS=4", cmd)
+            self.assertIn("NCCL_BUFFSIZE=2097152", cmd)
+            self.assertIn("NCCL_PROTO=Simple", cmd)
+            self.assertIn("MALLOC_ARENA_MAX=2", cmd)
+            self.assertIn("MALLOC_MMAP_THRESHOLD_=131072", cmd)
+            self.assertIn("MALLOC_TRIM_THRESHOLD_=131072", cmd)
+            self.assertIn("TF_DS_ENGRAM_AIO_TIMEOUT_MS=30000", cmd)
+            self.assertIn("TF_SERVER_KEEP_NONE_TOOLS=1", cmd)
+            self.assertIn("TF_SERVER_DSML_NESTED=1", cmd)
+            self.assertIn("TF_DS_PREIMAGE_MARK=1", cmd)
             self.assertIn("TF_DS_SPILL_DIR=/spill", cmd)
             self.assertIn("TF_DS_SPILL_GIB=128", cmd)
             self.assertIn("TF_DS_SPILL_MIN_TOKENS=4096", cmd)
-            self.assertIn("TF_DS_ENGINE_ID=tensorfold@v1214-spark-rc2.3", cmd)
+            self.assertIn("TF_DS_ENGINE_ID=tensorfold@v1214-spark-rc2.4", cmd)
             self.assertIn("TF_DS_TFQ3_FP8_DIR=/tfpw", cmd)
             self.assertIn("--spill-min-tokens", cmd)
             self.assertIn("4096", cmd)
             self.assertIn("/srv/models/dsv41-1214-spill:/spill:rw", cmd)
             self.assertFalse(any("TF_DS_EXPERT_TOPP" in tok for tok in cmd))
             self.assertFalse(any("TF_DS_LOOP_DIR" in tok for tok in cmd))
+            self.assertFalse(any("TF_DS_WEIGHT_ARENA_PACK" in tok for tok in cmd))
 
         self.assertIn("--spill-dir", r0_p)
         self.assertIn("--spill-gib", r0_p)
@@ -290,16 +345,16 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
                 rt,
                 containerfile=ROOT / "engine" / "Containerfile",
                 context_dir=ROOT / "engine",
-                image_tag="localhost/tensorfold-dsv41:v1214-spark-rc2.3",
+                image_tag="localhost/tensorfold-dsv41:v1214-spark-rc2.4",
                 fork_url="https://github.com/Gdetrane/TensorFold.git",
-                fork_tag="v1214-spark-rc2.3",
+                fork_tag="v1214-spark-rc2.4",
             )
             self.assertEqual(bld[:2], [flavor, "build"])
-            self.assertIn("TENSORFOLD_FORK_TAG=v1214-spark-rc2.3", bld)
+            self.assertIn("TENSORFOLD_FORK_TAG=v1214-spark-rc2.4", bld)
 
             rc = build_rank_cache_argv(
                 rt,
-                image="localhost/tensorfold-dsv41:v1214-spark-rc2.3",
+                image="localhost/tensorfold-dsv41:v1214-spark-rc2.4",
                 model_dir="/srv/models/ckpt",
                 out_dir="/srv/models/rc",
                 rank=0,
@@ -310,14 +365,14 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
             else:
                 self.assertNotIn("--security-opt", rc)
 
-    def test_engine_containerfile_matches_audited_v1214_spark_rc23_build_contract(self) -> None:
+    def test_engine_containerfile_matches_audited_v1214_spark_rc24_build_contract(self) -> None:
         text = (ROOT / "engine" / "Containerfile").read_text(encoding="utf-8")
         # Pinned Zig 0.17.0 with SHA-256 verification and repo-root zig build
         self.assertIn("ARG ZIG_VERSION=0.17.0", text)
         self.assertIn("9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8", text)
         self.assertIn("1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026", text)
         self.assertIn("ARG TENSORFOLD_FORK_URL=https://github.com/Gdetrane/TensorFold.git", text)
-        self.assertIn("ARG TENSORFOLD_FORK_TAG=v1214-spark-rc2.3", text)
+        self.assertIn("ARG TENSORFOLD_FORK_TAG=v1214-spark-rc2.4", text)
         env_fp8 = (ROOT / "engine" / "env.direct-fp8-1214.example").read_text(encoding="utf-8")
         for expected_line in (
             "TF_DS_R66_HEDGE=1",
@@ -334,8 +389,19 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
             "TF_DS_LOOP_THINK_ONLY=1",
             "TF_DS_LOOP_MIN_THINK_TOKENS=128",
             "TF_DS_SPILL_MIN_TOKENS=4096",
+            "NCCL_MAX_NCHANNELS=4",
+            "NCCL_BUFFSIZE=2097152",
+            "NCCL_PROTO=Simple",
+            "MALLOC_ARENA_MAX=2",
+            "MALLOC_MMAP_THRESHOLD_=131072",
+            "MALLOC_TRIM_THRESHOLD_=131072",
+            "TF_DS_ENGRAM_AIO_TIMEOUT_MS=30000",
+            "TF_SERVER_KEEP_NONE_TOOLS=1",
+            "TF_SERVER_DSML_NESTED=1",
+            "TF_DS_PREIMAGE_MARK=1",
         ):
             self.assertIn(expected_line, env_fp8)
+        self.assertNotIn("TF_DS_WEIGHT_ARENA_PACK", env_fp8)
         self.assertIn("-Dnvcc=/usr/local/cuda/bin/nvcc", text)
         self.assertIn('-Dsm="${SM}"', text)
         self.assertIn("-Doptimize=fast", text)
