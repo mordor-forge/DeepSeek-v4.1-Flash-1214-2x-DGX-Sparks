@@ -63,6 +63,9 @@ from .defaults import (
     DEFAULT_SLAB_INIT_HEADROOM,
     DEFAULT_SOCKET_IFNAME,
     DEFAULT_SPARSE_MLA_EF,
+    DEFAULT_SPILL_CHUNK_AIO,
+    DEFAULT_SPILL_CHUNK_COMPACT,
+    DEFAULT_SPILL_CHUNK_ENGINE,
     DEFAULT_SPILL_MIN_TOKENS,
     DEFAULT_SPILL_TRIE,
     DEFAULT_STREAMS,
@@ -203,7 +206,7 @@ class ClusterConfig:
     engram_repo: str = DEFAULT_OFFICIAL_ENGRAM_REPO
     env_profile: str = "engine/env.direct-fp8-1214.example"
 
-    # Serving parameters (v1214-spark-rc2.5: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill, lossless MoE)
+    # Serving parameters (v1214-spark-rc2.6: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     served_name: str = DEFAULT_SERVED_NAME
@@ -249,6 +252,9 @@ class ClusterConfig:
     tf_ds_vision_async: bool = DEFAULT_VISION_ASYNC
     tf_ds_vision_dp2: bool = DEFAULT_VISION_DP2
     tf_ds_engram_async_comm: bool = DEFAULT_ENGRAM_ASYNC_COMM
+    tf_ds_spill_chunk_engine: bool = DEFAULT_SPILL_CHUNK_ENGINE
+    tf_ds_spill_chunk_aio: bool = DEFAULT_SPILL_CHUNK_AIO
+    tf_ds_spill_chunk_compact: bool = DEFAULT_SPILL_CHUNK_COMPACT
 
     # Storage paths on rank 0 (head Spark) — zero-build live HF layout
     r0_model_dir: str = "/srv/models/dsv41-1214-dense-overlay"
@@ -465,7 +471,7 @@ class ClusterConfig:
             f"HF_WEIGHTS_REPO={_env_quote(self.hf_weights_repo)}",
             f"ENGRAM_REPO={_env_quote(self.engram_repo)}",
             "",
-            "# Serving defaults (v1214-spark-rc2.5: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill)",
+            "# Serving defaults (v1214-spark-rc2.6: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill)",
             f"HOST={_env_quote(self.host)}",
             f"PORT={_env_quote(str(self.port))}",
             f"SERVED_NAME={_env_quote(self.served_name)}",
@@ -511,6 +517,9 @@ class ClusterConfig:
             f"TF_DS_VISION_ASYNC={_env_quote('1' if self.tf_ds_vision_async else '0')}",
             f"TF_DS_VISION_DP2={_env_quote('1' if self.tf_ds_vision_dp2 else '0')}",
             f"TF_DS_ENGRAM_ASYNC_COMM={_env_quote('1' if self.tf_ds_engram_async_comm else '0')}",
+            f"TF_DS_SPILL_CHUNK_ENGINE={_env_quote('1' if self.tf_ds_spill_chunk_engine else '0')}",
+            f"TF_DS_SPILL_CHUNK_AIO={_env_quote('1' if self.tf_ds_spill_chunk_aio else '0')}",
+            f"TF_DS_SPILL_CHUNK_COMPACT={_env_quote('1' if self.tf_ds_spill_chunk_compact else '0')}",
             "",
             "# Model artifacts on rank 0 (head Spark) — zero-build live HF layout",
             f"R0_MODEL_DIR={_env_quote(self.r0_model_dir)}",
@@ -681,6 +690,9 @@ class ClusterConfig:
             ("TF_DS_VISION_ASYNC", "tf_ds_vision_async"),
             ("TF_DS_VISION_DP2", "tf_ds_vision_dp2"),
             ("TF_DS_ENGRAM_ASYNC_COMM", "tf_ds_engram_async_comm"),
+            ("TF_DS_SPILL_CHUNK_ENGINE", "tf_ds_spill_chunk_engine"),
+            ("TF_DS_SPILL_CHUNK_AIO", "tf_ds_spill_chunk_aio"),
+            ("TF_DS_SPILL_CHUNK_COMPACT", "tf_ds_spill_chunk_compact"),
         ):
             if env_key in raw:
                 setattr(cfg, attr, _as_bool(raw[env_key], getattr(cfg, attr)))

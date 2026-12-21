@@ -199,7 +199,12 @@ def run_interactive_wizard(
         "RAM prompt prefix cache (GiB)", cfg.prompt_cache_gib, min_val=0, max_val=32, input_fn=input_fn, out=out
     )
     cfg.nvme_spill_gib = _prompt_int(
-        "NVMe Spill v2 tier (GiB, 0 to disable)", cfg.nvme_spill_gib, min_val=0, max_val=2048, input_fn=input_fn, out=out
+        "NVMe Spill chunk-slab tier (GiB; 128 default for 1 TB, 512 recommended on 4 TB Sparks, 0 to disable)",
+        cfg.nvme_spill_gib,
+        min_val=0,
+        max_val=2048,
+        input_fn=input_fn,
+        out=out,
     )
     cfg.moe_top_p = 1.0
 

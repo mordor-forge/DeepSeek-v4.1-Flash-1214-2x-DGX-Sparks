@@ -77,7 +77,7 @@ def build_serving_env_map(
     *,
     repo_root: Path | None = None,
 ) -> dict[str, str]:
-    """Merge base env profile + verified v1214-spark-rc2.5 serving overrides."""
+    """Merge base env profile + verified v1214-spark-rc2.6 serving overrides."""
     env: dict[str, str] = {}
 
     # 1. Load checked-in env profile if available (for Direct-FP8 modes)
@@ -88,7 +88,7 @@ def build_serving_env_map(
         if prof_path.is_file():
             env.update(parse_env_file(prof_path))
 
-    # 2. Core RDMA, NCCL, and v1214-spark-rc2.5 serving pool env vars
+    # 2. Core RDMA, NCCL, and v1214-spark-rc2.6 serving pool env vars
     env.update(
         {
             "HF_HUB_OFFLINE": "1",
@@ -174,7 +174,7 @@ def build_serving_env_map(
     else:
         env.pop("TF_DS_EXPERT_TOPP", None)
 
-    # 5. NVMe Spill v2 tier (128 GiB default, symmetric 4096-tok floor, Grace ARMv9 PMULL + CRC32X)
+    # 5. NVMe Spill v2 tier (v1214-spark-rc2.6 3FS-inspired chunk-slab engine + kernel AIO, symmetric 4096-tok floor)
     if cfg.nvme_spill_gib > 0:
         env.update(
             {
@@ -191,6 +191,9 @@ def build_serving_env_map(
                 "TF_DS_SPILL_PROFITABILITY_GATE": "1",
                 "TF_DS_SPILL_GATE_MIN_REUSE_HITS": "2",
                 "TF_DS_SPILL_URING": "0",
+                "TF_DS_SPILL_CHUNK_ENGINE": "1" if cfg.tf_ds_spill_chunk_engine else "0",
+                "TF_DS_SPILL_CHUNK_AIO": "1" if cfg.tf_ds_spill_chunk_aio else "0",
+                "TF_DS_SPILL_CHUNK_COMPACT": "1" if cfg.tf_ds_spill_chunk_compact else "0",
             }
         )
     else:

@@ -1,6 +1,6 @@
 # Parameter Tuning & Tradeoff Guide (`2× DGX Spark GB10`)
 
-Practical engineering guide to every major runtime knob, memory budget tradeoff, `v1214-spark-rc2.5` Blackwell `sm_121` / algorithmic / 2-GPU Vision DP2 optimizations, `rc2.4` UMA memory reclaim & agentic/AIO hardening, KV-slab and caching controls, thinking-effort scaling, and adaptive looping depth for serving `DeepSeek-V4.1-Flash-1214` (**552B MoE**, `40` base layers `L00–L39`, where `37L` = 37 Direct-FP8 MoE layers `L00–L19, L23–L39` and `L20–L22` stay in `EXL3`; `40L / 52L / 64L` = loop depths `D = 1 / 2 / 3`) on **two NVIDIA DGX Spark (`128.00 GiB` UMA each, `256 GiB` cluster total)**.
+Practical engineering guide to every major runtime knob, memory budget tradeoff, `v1214-spark-rc2.6` 3FS-inspired chunk-slab NVMe KV spill engine, `rc2.5` Blackwell `sm_121` / algorithmic / 2-GPU Vision DP2 optimizations, `rc2.4` UMA memory reclaim & agentic/AIO hardening, KV-slab and caching controls, thinking-effort scaling, and adaptive looping depth for serving `DeepSeek-V4.1-Flash-1214` (**552B MoE**, `40` base layers `L00–L39`, where `37L` = 37 Direct-FP8 MoE layers `L00–L19, L23–L39` and `L20–L22` stay in `EXL3`; `40L / 52L / 64L` = loop depths `D = 1 / 2 / 3`) on **two NVIDIA DGX Spark (`128.00 GiB` UMA each, `256 GiB` cluster total)**.
 
 > **Direct-FP8 (`-FP8`) naming & quantization disclosure:** The HuggingFace pack [`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`](https://huggingface.co/mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8) executes **Direct-FP8 (`E4M3`) Tensor Core compute** directly from custom quantized codebooks — **not** dense 8-bit FP8 weight storage. Resident GPU weights (`~84.5 GiB`/Spark, `~2.63 bpw` effective overall across `552B` resident parameters) pair **37 MoE layers in `2.56 bpw TFQ3` (TensorFold 3-bit-class codebook) TensorFold Packed Weights (`TFPW`)** (`75.29 GiB`/rank) with **`EXL3` dense/attention/head + `L20–L22` layers** (`~9.2 GiB`/rank active GPU memory loaded from `12.98 GiB`/rank pre-built `rank-cache/` files), excluding the **`189.1 GiB`/node** NVMe-streamed official Engram N-gram tables.
 
@@ -8,7 +8,7 @@ All defaults match `./scripts/spark-setup wizard`, `scripts/config.env.example`,
 
 ---
 
-## 1. Verified `v1214-spark-rc2.5` Production Defaults
+## 1. Verified `v1214-spark-rc2.6` Production Defaults
 
 | Parameter | Default | Env / CLI Flag | Why This Default |
 |---|---:|---|---|
@@ -25,7 +25,7 @@ All defaults match `./scripts/spark-setup wizard`, `scripts/config.env.example`,
 | Initial KV-slab headroom | **`16,384`** | `TF_DS_SLAB_INIT_HEADROOM=16384` | Caps upfront output reserve to `prompt_len + 16K` instead of full `max_tokens` (`131K`), cutting `bs=4` idle lockup **8×** (`33.33% → 4.17%`) with seamless on-demand grow & overlapping `DtoD` shift (`4× 290.6K` concurrent streams at `99.90%` cache reuse, `0` drops). Set `0` for legacy full-reserve behavior. |
 | RAM prefix cache & grid | **`4 GiB` / `512` tok / decode-commit ON** | `TF_DS_PROMPT_CACHE_GIB=4`, `TF_DS_PROMPT_CACHE_GRID=512`, `TF_DS_DECODE_CACHE_COMMIT=1` | Demand-allocated SWA/raw prefix snapshots checkpointed at `512`-token grid crossings during decode (auto-skipped on hybrid `@auto` depth transitions to prevent cross-depth cache poisoning). |
 | Prefill interleave | **`1024` / `50 ms`** | `TF_DS_PREFILL_INTERLEAVE_CHUNK=1024`, `TF_DS_PREFILL_INTERLEAVE_MS=50` | Keeps `bs=4` `40L` `12.2K` contended-prefill ITL under `500 ms` (`worst-stream overlap p95 = 386.7 ms`, `abs max = 422.5 ms`, `0/666 >= 500 ms`, `2,583 tok/s` prefill). **Fallback:** drop to `512` / `100` for heavy `bs=4` `D=2`/`D=3` or sustained `>12.2K` contended prefills if live ITL `p95 >= 500 ms`. |
-| NVMe Spill v2 tier | **`128 GiB` / `4096` min tok** | `TF_DS_SPILL_GIB=128`, `TF_DS_SPILL_MIN_TOKENS=4096`, `--spill-min-tokens 4096`, `TF_DS_SPILL_ARM_CRC=1` | Symmetric `4096`-token floor on both ranks; Grace Cortex-X925 ARMv9.2 `PMULL+CRC32X` scans at `34.8 GB/s` (`8K` warm page-cache restore in `1.73 ms`, `90K` in `8.08 ms`, `336K` in `26.42 ms`). |
+| NVMe Spill (`rc2.6` 3FS Chunk-Slab) | **`128 GiB`** (`512 GiB` on 4 TB Sparks) / **`4096` min tok** | `TF_DS_SPILL_CHUNK_ENGINE=1`, `TF_DS_SPILL_CHUNK_AIO=1`, `TF_DS_SPILL_CHUNK_COMPACT=1`, `TF_DS_SPILL_GIB=128`, `TF_DS_SPILL_MIN_TOKENS=4096`, `--spill-min-tokens 4096`, `TF_DS_SPILL_ARM_CRC=1` | Pre-allocated chunk slabs + CRC32X WAL/ckpt + Podman-seccomp-safe raw Linux kernel AIO (`14.4×` faster `100K`-blk boot scan, `988 ms` at `512 GiB` physical [`1.05M` `512 KiB` block slots, `~1.09 GiB`/rank RSS], `3.10×` faster churn write commits, `1.81×` Podman / `1.98×` bare-metal faster `336K` cold `O_DIRECT` restores, `20 KiB` day-0 disk). `TF_DS_SPILL_GIB` caps physical `512 KiB` slab stride bytes directly (`+15.05%` alignment overhead stays inside the cap). Keep `128 GiB` on `1 TB` Sparks or if setting `TF_DS_SPILL_CHUNK_ENGINE=0`; raise to `512 GiB` (`--spill-min-free-gib 100`) on `4 TB` Sparks for multi-day retention. |
 | MoE expert routing | **Lossless (`top_p = 1.0`)** | `MOE_TOP_P=1.0` | Never prunes top-6 routed experts; preserves full `1214` accuracy and `batch=1 == batch=4` token-identical greedy parity. |
 | Parallel streams | **`4`** | `--parallel 4` / `TF_DS_STREAMS=4` | Default stack reaches `142.2 tok/s` agg (`35.6`/stream) greedy `T = 0` (`batch=1 == batch=4`); adding opt-in **`+ LiteTree-DSpark`** reaches `156.1 tok/s` agg (`39.0`/stream) on `T = 0.7` code (`v1214-spark-rc2.1`). |
 | CUDA graph cache cap | **`512`** | `TF_DS_GRAPH_CAP=512` | Bounds CUDA graph memory cleanly across single-depth `D = 1` and multi-depth `D = 1 + 2` workloads. |
@@ -56,7 +56,7 @@ Each DGX Spark has **`128.00 GiB` physical unified LPDDR5X** (`121.69 GiB` Linux
 
 | Goal | `--context` (`TF_DS_WINDOW`) | `--pool` (`TF_DS_POOL`) | `TF_DS_PROMPT_CACHE_GIB` | `TF_DS_SPILL_GIB` | Tradeoff |
 |---|---:|---:|---:|---:|---|
-| **Recommended default (`1M` native)** | `1,048,576` | `1,572,864` | `4 GiB` | `128 GiB` | Full native `1M` window, `18.03 / 17.06 GiB` (Rank 0 / Rank 1) clean idle UMA (`rc2.5` w/ 2-GPU Vision DP2; `17.91 / 18.71 GiB` with 18 `rc2.5` flags OFF), `4× 290.6K` concurrent streams verified at `99.90%` cache reuse (`TF_DS_SLAB_INIT_HEADROOM=16384`). |
+| **Recommended default (`1M` native)** | `1,048,576` | `1,572,864` | `4 GiB` | `128 GiB` (`512 GiB` on 4 TB Sparks) | Full native `1M` window, `18.03 / 17.06 GiB` (Rank 0 / Rank 1) clean idle UMA (`rc2.5`/`rc2.6` w/ 2-GPU Vision DP2; `17.91 / 18.71 GiB` with 18 `rc2.5` flags OFF), `4× 290.6K` concurrent streams verified at `99.90%` cache reuse (`TF_DS_SLAB_INIT_HEADROOM=16384`). On `4 TB` Sparks, raise `TF_DS_SPILL_GIB=512` ONLY with `TF_DS_SPILL_CHUNK_ENGINE=1` (`20 KiB` day-0 disk, `988 ms` boot recovery at full `512 GiB`). |
 | **Heavy multi-agent concurrency (`512K` window, `2M` pool)** | `524,288` | `2,097,152` | `8 GiB` | `128 GiB` | Extra KV capacity for `4+` simultaneous long coding sessions; halves max single-turn context from `1M → 512K`. |
 | **Desktop / GUI active (non-headless)** | `524,288` | `1,048,576` | `2 GiB` | `64 GiB` | Only if you cannot stop the desktop GUI (`~3–5 GiB` display overhead). Headless mode (`systemctl isolate multi-user.target`) is strongly recommended instead. |
 
@@ -135,7 +135,7 @@ In **`v1214-spark-rc2.3`**, three environment flags make `"loop_mode": "auto"` f
 
 **Tree speculation & determinism rules across depths:**
 - Keep `TF_DS_TREE_MVT_KEYED=0` and `TF_DS_TREE_TAU=0.15` with calibrated MVT deltas (`275 / 327 / 600`) — verified `12/12` bit-exact deterministic across `D = 1, 2, 3` (`T = 0.7` & `1.0`) and token-exact greedy `T = 0` parity.
-- For `D = 3` tree speculation, set `TF_DS_R63B_TREE3=1` *(frozen compiled engine flag name in `v1214-spark-rc2.5`, kept verbatim to match the binary)* together with `TF_DS_TREE_MVT_DEPTH=1`, `TF_DS_TREE_MVT_KEYED=0`, `TF_DS_TREE_MVT_ADAPTIVE=0`, `TF_DS_TREE_MVT_T3_BASE=3848`, and `TF_DS_TREE_MVT_T3_DELTA=600`.
+- For `D = 3` tree speculation, set `TF_DS_R63B_TREE3=1` *(frozen compiled engine flag name in `v1214-spark-rc2.6`, kept verbatim to match the binary)* together with `TF_DS_TREE_MVT_DEPTH=1`, `TF_DS_TREE_MVT_KEYED=0`, `TF_DS_TREE_MVT_ADAPTIVE=0`, `TF_DS_TREE_MVT_T3_BASE=3848`, and `TF_DS_TREE_MVT_T3_DELTA=600`.
 
 ---
 
@@ -151,9 +151,9 @@ Measured on `2× DGX Spark GB10` (both nodes MUST run the exact same clock cap s
 
 ---
 
-## 7. Speculative Decoding Stack (`v1214-spark-rc2.5`)
+## 7. Speculative Decoding Stack (`v1214-spark-rc2.6`)
 
-Stacks three upgrades on top of Depth-1/2/3 MVT tree speculation (`TF_DS_TREE_TAU=0.15`, MVT deltas `275 / 327 / 600`) plus `v1214-spark-rc2.5`'s `4 MiB` persisting L2 (`TF_DS_L2_PERSIST=1`), Blackwell PDL (`TF_DS_TREE_PDL=1`, `TF_DS_LOOP_PDL=1`), and `dense3_v4` (`TF_DS_DENSE_V4=1`). *(Note: `TF_DS_R66_HEDGE`, `TF_DS_R66_HEDGE_W`, and `TF_DS_R66_LITETREE_PATH` are frozen compiled engine flag names in `v1214-spark-rc2.5` kept verbatim to match the binary; in `scripts/config.env`, setting the recipe wrapper variable `LITETREE_PATH` automatically bind-mounts the host file and injects `TF_DS_R66_LITETREE_PATH` inside both containers.)*
+Stacks three upgrades on top of Depth-1/2/3 MVT tree speculation (`TF_DS_TREE_TAU=0.15`, MVT deltas `275 / 327 / 600`) plus `v1214-spark-rc2.5`'s `4 MiB` persisting L2 (`TF_DS_L2_PERSIST=1`), Blackwell PDL (`TF_DS_TREE_PDL=1`, `TF_DS_LOOP_PDL=1`), and `dense3_v4` (`TF_DS_DENSE_V4=1`). *(Note: `TF_DS_R66_HEDGE`, `TF_DS_R66_HEDGE_W`, and `TF_DS_R66_LITETREE_PATH` are frozen compiled engine flag names in `v1214-spark-rc2.6` kept verbatim to match the binary; in `scripts/config.env`, setting the recipe wrapper variable `LITETREE_PATH` automatically bind-mounts the host file and injects `TF_DS_R66_LITETREE_PATH` inside both containers.)*
 
 - **`TF_DS_R66_HEDGE=1` (`TF_DS_R66_HEDGE_W=0.50`, on by default):** Lossless Keyed Gumbel Hedge synchronized with the CPU verifier's 53-bit SplitMix64 Gumbel draws (`TV = 0`).
 - **`TF_DS_MARKOV_Q8=1` (on by default):** Fused INT8 Tensor-Core Markov scorer (`m16n8k32`), shrinking per-rank Markov head footprint `31.56 MiB → 16.06 MiB` (`< 24 MiB` GB10 L2) at `cos = 0.999986–0.999990`.

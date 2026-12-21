@@ -196,7 +196,7 @@ class ShellAgnosticSshTests(unittest.TestCase):
             self.assertEqual(res_stop.returncode, 0, res_stop.stderr)
             self.assertIn("podman", res_stop.stdout)
 
-            # Verify rc2.4 and rc2.5 knobs can be cleanly disabled in start_1214.sh
+            # Verify rc2.4, rc2.5, and rc2.6 knobs can be cleanly disabled in start_1214.sh
             cfg_off = ClusterConfig(
                 engine_nccl_trim=False,
                 engine_malloc_tuning=False,
@@ -222,6 +222,9 @@ class ShellAgnosticSshTests(unittest.TestCase):
                 tf_ds_vision_async=False,
                 tf_ds_vision_dp2=False,
                 tf_ds_engram_async_comm=False,
+                tf_ds_spill_chunk_engine=False,
+                tf_ds_spill_chunk_aio=False,
+                tf_ds_spill_chunk_compact=False,
             )
             cfg_off_path = Path(td) / "config_off.env"
             cfg_off.save_env(cfg_off_path)
@@ -265,6 +268,9 @@ class ShellAgnosticSshTests(unittest.TestCase):
                 "TF_DS_VISION_ASYNC=0",
                 "TF_DS_VISION_DP2=0",
                 "TF_DS_ENGRAM_ASYNC_COMM=0",
+                "TF_DS_SPILL_CHUNK_ENGINE=0",
+                "TF_DS_SPILL_CHUNK_AIO=0",
+                "TF_DS_SPILL_CHUNK_COMPACT=0",
             ):
                 self.assertIn(zero_flag, toks_off)
 
@@ -366,12 +372,15 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
                 "TF_DS_VISION_ASYNC=1",
                 "TF_DS_VISION_DP2=1",
                 "TF_DS_ENGRAM_ASYNC_COMM=1",
+                "TF_DS_SPILL_CHUNK_ENGINE=1",
+                "TF_DS_SPILL_CHUNK_AIO=1",
+                "TF_DS_SPILL_CHUNK_COMPACT=1",
             ):
                 self.assertIn(rc25_flag, cmd)
             self.assertIn("TF_DS_SPILL_DIR=/spill", cmd)
             self.assertIn("TF_DS_SPILL_GIB=128", cmd)
             self.assertIn("TF_DS_SPILL_MIN_TOKENS=4096", cmd)
-            self.assertIn("TF_DS_ENGINE_ID=tensorfold@v1214-spark-rc2.5", cmd)
+            self.assertIn("TF_DS_ENGINE_ID=tensorfold@v1214-spark-rc2.6", cmd)
             self.assertIn("TF_DS_TFQ3_FP8_DIR=/tfpw", cmd)
             self.assertIn("--spill-min-tokens", cmd)
             self.assertIn("4096", cmd)
@@ -442,16 +451,16 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
                 rt,
                 containerfile=ROOT / "engine" / "Containerfile",
                 context_dir=ROOT / "engine",
-                image_tag="localhost/tensorfold-dsv41:v1214-spark-rc2.5",
+                image_tag="localhost/tensorfold-dsv41:v1214-spark-rc2.6",
                 fork_url="https://github.com/Gdetrane/TensorFold.git",
-                fork_tag="v1214-spark-rc2.5",
+                fork_tag="v1214-spark-rc2.6",
             )
             self.assertEqual(bld[:2], [flavor, "build"])
-            self.assertIn("TENSORFOLD_FORK_TAG=v1214-spark-rc2.5", bld)
+            self.assertIn("TENSORFOLD_FORK_TAG=v1214-spark-rc2.6", bld)
 
             rc = build_rank_cache_argv(
                 rt,
-                image="localhost/tensorfold-dsv41:v1214-spark-rc2.5",
+                image="localhost/tensorfold-dsv41:v1214-spark-rc2.6",
                 model_dir="/srv/models/ckpt",
                 out_dir="/srv/models/rc",
                 rank=0,
@@ -469,7 +478,7 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
         self.assertIn("9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8", text)
         self.assertIn("1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026", text)
         self.assertIn("ARG TENSORFOLD_FORK_URL=https://github.com/Gdetrane/TensorFold.git", text)
-        self.assertIn("ARG TENSORFOLD_FORK_TAG=v1214-spark-rc2.5", text)
+        self.assertIn("ARG TENSORFOLD_FORK_TAG=v1214-spark-rc2.6", text)
         self.assertIn('TF_DS_DENSE3_FATBIN="/opt/tensorfold/kernels/dsv41_dense3_v4.fatbin"', text)
         env_fp8 = (ROOT / "engine" / "env.direct-fp8-1214.example").read_text(encoding="utf-8")
         for expected_line in (
@@ -515,6 +524,9 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
             "TF_DS_VISION_ASYNC=1",
             "TF_DS_VISION_DP2=1",
             "TF_DS_ENGRAM_ASYNC_COMM=1",
+            "TF_DS_SPILL_CHUNK_ENGINE=1",
+            "TF_DS_SPILL_CHUNK_AIO=1",
+            "TF_DS_SPILL_CHUNK_COMPACT=1",
         ):
             self.assertIn(expected_line, env_fp8)
         for dropped in (
