@@ -77,7 +77,7 @@ def build_serving_env_map(
     *,
     repo_root: Path | None = None,
 ) -> dict[str, str]:
-    """Merge base env profile + verified v1214-spark-rc2.4 serving overrides."""
+    """Merge base env profile + verified v1214-spark-rc2.5 serving overrides."""
     env: dict[str, str] = {}
 
     # 1. Load checked-in env profile if available (for Direct-FP8 modes)
@@ -88,7 +88,7 @@ def build_serving_env_map(
         if prof_path.is_file():
             env.update(parse_env_file(prof_path))
 
-    # 2. Core RDMA, NCCL, and v1214-spark-rc2.4 serving pool env vars
+    # 2. Core RDMA, NCCL, and v1214-spark-rc2.5 serving pool env vars
     env.update(
         {
             "HF_HUB_OFFLINE": "1",
@@ -121,6 +121,24 @@ def build_serving_env_map(
             "TF_SERVER_KEEP_NONE_TOOLS": "1" if cfg.tf_server_keep_none_tools else "0",
             "TF_SERVER_DSML_NESTED": "1" if cfg.tf_server_dsml_nested else "0",
             "TF_DS_PREIMAGE_MARK": "1" if cfg.tf_ds_preimage_mark else "0",
+            "TF_DS_TOPK_RADIX_V2": "1" if cfg.tf_ds_topk_radix_v2 else "0",
+            "TF_DS_TOPK_FUSED_GATHER": "1" if cfg.tf_ds_topk_fused_gather else "0",
+            "TF_DS_INDEX_SCORE_U32": "1" if cfg.tf_ds_index_score_u32 else "0",
+            "TF_DS_L2_PERSIST": "1" if cfg.tf_ds_l2_persist else "0",
+            "TF_DS_TREE_PDL": "1" if cfg.tf_ds_tree_pdl else "0",
+            "TF_DS_LOOP_PDL": "1" if cfg.tf_ds_loop_pdl else "0",
+            "TF_DS_PROMPT_CACHE_TRIE": "1" if cfg.tf_ds_prompt_cache_trie else "0",
+            "TF_DS_SPILL_TRIE": "1" if cfg.tf_ds_spill_trie else "0",
+            "TF_DS_SLAB_FAST_PLACE": "1" if cfg.tf_ds_slab_fast_place else "0",
+            "TF_DS_TOK_FAST": "1" if cfg.tf_ds_tok_fast else "0",
+            "TF_DS_VISION_FAST": "1" if (cfg.vision_enabled and cfg.tf_ds_vision_fast) else "0",
+            "TF_DS_SUFFIX_FLAT": "1" if cfg.tf_ds_suffix_flat else "0",
+            "TF_DS_DENSE_V4": "1" if cfg.tf_ds_dense_v4 else "0",
+            "TF_DS_SPARSE_MLA_EF": "1" if cfg.tf_ds_sparse_mla_ef else "0",
+            "TF_DS_VISION_PAR_PREP": "1" if (cfg.vision_enabled and cfg.tf_ds_vision_par_prep) else "0",
+            "TF_DS_VISION_ASYNC": "1" if (cfg.vision_enabled and cfg.tf_ds_vision_async) else "0",
+            "TF_DS_VISION_DP2": "1" if (cfg.vision_enabled and cfg.tf_ds_vision_dp2) else "0",
+            "TF_DS_ENGRAM_ASYNC_COMM": "1" if cfg.tf_ds_engram_async_comm else "0",
         }
     )
 
@@ -222,9 +240,18 @@ def build_serving_env_map(
         else:
             env["TF_DS_R63B_TREE3"] = "0"
     else:
-        for k in list(env):
-            if k.startswith("TF_DS_LOOP_") or k == "TF_DS_R63B_TREE3":
-                env.pop(k, None)
+        for k in (
+            "TF_DS_LOOP_DIR",
+            "TF_DS_LOOP_MODE",
+            "TF_DS_LOOP_DEPTH",
+            "TF_DS_LOOP_AUTO_ONLY",
+            "TF_DS_LOOP_THINK_ONLY",
+            "TF_DS_LOOP_MIN_THINK_TOKENS",
+            "TF_DS_LOOP_THINK_ESCAPE",
+            "TF_DS_LOOP_REPLAY_CUT",
+            "TF_DS_R63B_TREE3",
+        ):
+            env.pop(k, None)
 
     # 8. Optional spark-attic (GB10 display carveout)
     if cfg.enable_carveout:

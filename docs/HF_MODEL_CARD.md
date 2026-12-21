@@ -26,7 +26,7 @@ tags:
 <p align="center">
   <img src="assets/hero-spec-card.png" alt="DeepSeek-V4.1-Flash-1214 on 2x NVIDIA DGX Spark — 2.56 bpw Direct-FP8 specifications and benchmarks" width="100%" />
   <br />
-  <sub><em>Note: The overview card above reflects the <code>rc2.1</code>–<code>rc2.3</code> baseline (<code>16.3 GiB</code> idle UMA); pairing these unchanged weights with TensorFold <strong><code>v1214-spark-rc2.4</code></strong> raises clean idle UMA headroom to <strong><code>18.0 / 18.8 GiB</code></strong> (<code>17.95 / 18.77 GiB</code>) per Spark and post-stress UMA by <code>+2.52 / +1.87 GiB</code> via NCCL shmem trimming and glibc arena tuning.</em></sub>
+  <sub><em>Note: The overview card above reflects the <code>rc2.1</code>–<code>rc2.3</code> baseline (<code>16.3 GiB</code> idle UMA). Pairing these unchanged weights with TensorFold <strong><code>v1214-spark-rc2.5</code></strong> preserves <code>rc2.4</code>'s NCCL shmem trimming &amp; glibc arena tuning (<code>18.03 / 17.06 GiB</code> Rank 0 / Rank 1 clean idle UMA with 2-GPU Vision DP2 active; <code>17.91 / 18.71 GiB</code> with all 18 <code>rc2.5</code> flags OFF). Compared against the same binary with all 18 <code>rc2.5</code> flags OFF (<code>rc2.4</code>-equivalent, locked <code>2200 MHz</code> clocks), <code>rc2.5</code> cuts <code>17× 1080p</code> cold vision TTFT <strong><code>23.5 s → 14.3 s</code> (<code>1.65×</code> faster)</strong>, lifts <code>128K</code> (<code>142.9K</code>-tok natural corpus) cold prefill <strong><code>3,633.8 → 3,734.3 tok/s</code> (<code>+2.77%</code>)</strong>, cuts <code>32K</code> warm TTFT <strong><code>317.8 → 277.8 ms</code> (<code>−12.6%</code>)</strong>, and lifts long-context decode <strong><code>+2.15%</code></strong> (9-cell mean; up to <strong><code>+5.07%</code></strong> at <code>32K bs=1</code>) and looped-depth decode <strong><code>+1.63%</code></strong> (8-cell mean; up to <strong><code>+4.13%</code></strong> at <code>3-loop 64L bs=1</code>) at 100% lossless <code>T = 0</code> SHA-256 parity.</em></sub>
 </p>
 
 > **Important naming disclosure (`-FP8`):** This repository is named `-FP8` because Blackwell (`sm_121`) Tensor Cores execute **Direct-FP8 (`E4M3`) compute** directly from custom quantized codebooks — **it is not dense 8-bit FP8 weight storage** (dense 8-bit FP8 requires `~514 GiB` for the 552B MoE/dense parameters alone, or `~703 GiB` including the `189.1 GiB` Engram tables, exceeding `256 GiB` cluster UMA). Active resident GPU weights (`~84.5 GiB`/Spark, `~2.63 bpw` effective overall) combine **37 MoE layers in custom `2.56 bpw TFQ3` (TensorFold 3-bit-class codebook) Direct-FP8 quantization** (`75.29 GiB`/rank, upgraded with Meta FAIR E-Means 4-bit centroids on 6 critical `W_down` layers `L18–L19, L35–L38` + uniform 4-bit LDLQ on `L39`) with **`EXL3` dense/attention/head + `L20–L22` layers** (`~9.2 GiB`/rank active resident GPU memory loaded from `12.98 GiB`/rank pre-built binary rank caches). The **`189.1 GiB`/node** official Engram N-gram lookup tables remain external and are streamed directly from local NVMe from [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214).
@@ -34,7 +34,7 @@ tags:
 Pre-quantized, **zero offline rank-cache build** weight pack (`338` files, **`178.28 GiB`** total across both TP2 ranks) for serving [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) (**552B MoE**, asymmetric Causal Encoder-Decoder: `8B` active prefill / `16B` active decode; `40` base layers `L00–L39`, where loop depths `D = 1 / 2 / 3` correspond to `40L / 52L / 64L` layer visits) at **native `1M` context (`1,048,576` tokens)** with **lossless MoE routing (`router top_p = 1.0`)** and **Vision enabled** on **two NVIDIA DGX Spark (GB10, `sm_121`, `128.00 GiB` UMA each)** over Dual-Rail 200 GbE RoCEv2.
 
 - **Companion serving recipe & setup CLI (`doctor` / `wizard`):** [`mordor-forge/DeepSeek-v4.1-Flash-1214-2x-DGX-Sparks`](https://github.com/mordor-forge/DeepSeek-v4.1-Flash-1214-2x-DGX-Sparks) (Apache-2.0)
-- **Inference engine fork:** [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold) tag **`v1214-spark-rc2.4`** (Apache-2.0)
+- **Inference engine fork:** [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold) tag **`v1214-spark-rc2.5`** (Apache-2.0)
 
 ---
 
@@ -44,7 +44,7 @@ Because `rank-cache/` ships pre-built, stripped TP2 TensorFold caches alongside 
 
 | Path | Files | Contents | On-Disk Size |
 |---|---:|---|---:|
-| `tfpw/` | `74` | 37 Direct-FP8 MoE layers (`L00–L19`, `L23–L39` × `rank0`/`rank1`, `.fp8.tffpw`): 384 routed experts + 5-bit fused shared expert (`@384`), `L15` & `L30` at `(3,3)` `K=3`, `L18–L19` & `L35–L38` 4-bit Meta FAIR **E-Means** `W_down`, `L39` 4-bit LDLQ `W_down` | `75.29 GiB`/rank (`150.59 GiB` total) |
+| `tfpw/` | `74` | 37 Direct-FP8 MoE layers (`L00–L19`, `L23–L39` × `rank0`/`rank1`, `.fp8.tffpw`): 384 routed experts + 5-bit fused shared expert (`@384`), `28` base layers at `(2,3)` (2-bit gate/up + 3-bit down), `L15` & `L30` at `(3,3)` (3-bit gate/up + 3-bit down), `L18–L19` & `L35–L38` at `(3,4)` with 4-bit Meta FAIR **E-Means** `W_down`, `L39` at `(3,4)` with 4-bit LDLQ `W_down` | `75.29 GiB`/rank (`150.59 GiB` total) |
 | `rank-cache/` | `2` | Pre-built, stripped TP2 TensorFold `EXL3` rank caches (`rank0of2-9734ed35dce522b5b09a.bin` & `rank1of2-d9f67b62d040d8b8d94b.bin`), retaining all `15,543` active dense/attention/indexer/`engram.wkv`/`lm_head`/`L20–L22`/MTP tensors (`~9.2 GiB`/rank active resident GPU footprint — the `3.78 GiB` on-disk delta holds container headers, tensor index tables, alignment padding, and auxiliary/MTP metadata; stripped of `173.4 GiB` of unused EXL3 MoE experts) | `12.98 GiB`/rank (`25.96 GiB` total) |
 | `dense-overlay/` | `21` | Vision encoder (`model-vision.safetensors`, `925.6 MiB`, `266` tensors), `config.json`, `quantization_config.json`, `tokenizer.json`, `tokenizer_config.json`, `model.safetensors.index.json`, TensorFold-compatible `chat_template.jinja`, `LICENSE`, `encoding/` (mount read-only as `/model:ro` on both Sparks) | `0.97 GiB` (`~994 MiB`) |
 | `kit/` | `225` | `dsv41_token_map.json`, `1M`-context RoPE tables (`rope*.f32`), AOT & CUDA `sm_121` cubins, `vision/gate_bias_vl.safetensors` (`43/43` tensors), and `LICENSES/` | `0.62 GiB` (`~636 MiB`) |
@@ -65,33 +65,55 @@ To avoid re-hosting unmodified upstream N-gram tables, fetch the two official En
 
 - **Per-node steady-state NVMe disk (rank-split, excl. OS, container image, and download cache):**
   - `75.29 GiB` (`tfpw` 1 rank) + `12.98 GiB` (`rank-cache` 1 rank) + `1.72 GiB` (shared `dense-overlay` + `kit` + `adapters` + `tables`) + `189.13 GiB` (external Engram shards `47–48`) + `128.00 GiB` (NVMe Spill v2 cap) = **`~407.1 GiB`/node** (`~279.1 GiB`/node without NVMe spill) → **`~814.2 GiB` cluster-wide** (plan **`~425 GiB`/node** free NVMe to include the `~12–15 GiB` container image, plus `~88 GiB` temporary space on Rank 0 if downloading both ranks locally before syncing Rank 1 to the worker Spark).
-- **Exact `128.00 GiB` per-node UMA closure (`v1214-spark-rc2.4`, `1M` ctx, `1.5M` KV pool, `ENGINE_NCCL_TRIM=1` + `ENGINE_MALLOC_TUNING=1`):**
+- **Exact `128.00 GiB` per-node UMA closure (`v1214-spark-rc2.5`, `1M` ctx, `1.5M` KV pool, recipe wrappers `ENGINE_NCCL_TRIM=1` + `ENGINE_MALLOC_TUNING=1`, container flag `TF_DS_VISION_DP2=1`):**
   - `6.31 GiB` hardware-reserved (`121.69 GiB` Linux-visible `MemTotal`)
-  - `+ 96.11 GiB` TensorFold CUDA startup (`84.50 GiB` active resident weights [`75.29` Direct-FP8 MoE + `~9.2` active EXL3 dense/head/`L20–L22` loaded from `12.98 GiB` on-disk `rank-cache`] + `1.30 GiB` `1,572,864`-token MLA KV pool [`890 B/tok`] + `5.20 GiB` activation arena + `5.11 GiB` CUDA runtime/graphs/MTP/staging)
-  - `+ 7.63 GiB` (Rank 0) / `6.81 GiB` (Rank 1) Linux OS/host + trimmed NCCL shmem (`234.0 MiB`/Spark, down from `1,353.4 MiB`) + Rank 0 HTTP/ViT overhead
-  - `+ 17.95 GiB` (Rank 0) / `18.77 GiB` (Rank 1) **clean idle `MemAvailable`** (pre-allocation, before the on-demand `4 GiB` prompt cache and `0.25 GiB` Rank 0 Vision LRU grow) = **`128.00 GiB` exact** (`0.00 GiB` residual; **`+3.25 GiB` cluster-wide** vs same-binary toggles-OFF `16.32 / 17.15 GiB`).
-  - After full multi-workload validation stress (incl. `4× 36.2K` concurrent long-context streams, contended prefill interleave, and `128K` cold prefill), `MemAvailable` remains **`14.39 GiB` (Rank 0) / `15.09 GiB` (Rank 1)** — **`+2.52 / +1.87 GiB`** (`+4.39 GiB` cluster-wide) above `rc2.3` (`11.87 / 13.22 GiB`), with glibc 64 MiB arenas capped (`1,603.4 → 164.6 MiB` Rank 0) and Rank 1 `[heap]` capped (`2,256.9 → 420.3 MiB`).
+  - `+ 94.46 GiB` symmetric non-ViT TensorFold CUDA startup (`84.50 GiB` active resident weights [`75.29` Direct-FP8 MoE + `~9.2` active EXL3 dense/head/`L20–L22` loaded from `12.98 GiB` on-disk `rank-cache`] + `1.30 GiB` `1,572,864`-token MLA KV pool [`890 B/tok`] + `5.20 GiB` activation arena + `3.46 GiB` non-ViT CUDA runtime/graphs/MTP/staging)
+  - `+ 1.65 GiB` 32-layer ViT tower (`925.6 MiB` `model-vision.safetensors` + workspace & async pinned staging) on **Rank 0 (always)** and **Rank 1 (`TF_DS_VISION_DP2=1`, `0.00 GiB` when `=0`)** → `= 96.11 GiB`/rank symmetric CUDA startup with 2-GPU Vision DP2 active
+  - `+ 7.55 GiB` (Rank 0) / `8.52 GiB` (Rank 1) Linux OS/host + trimmed NCCL shmem (`244 MiB`/Spark, down from `1,353.4 MiB`)
+  - `+ 18.03 GiB` (Rank 0) / `17.06 GiB` (Rank 1) **clean idle `MemAvailable`** (pre-allocation, before the on-demand `4 GiB` prompt cache and `0.25 GiB` Rank 0 Vision LRU grow) = **`128.00 GiB` exact** (`0.00 GiB` residual; with all 18 `rc2.5` flags OFF [`DP2=0`], clean idle is **`17.91 / 18.71 GiB`** — Rank 0 OS/host shifts `+0.12 GiB` to `7.67 GiB` from live host variance while Rank 1 closes `6.31 + 94.46 + 0.00 + 8.52 + 18.71 = 128.00 GiB`, matching `rc2.4`'s `17.95 / 18.77 GiB`).
+  - Under peak worst-case stress across the full 17-suite certification battery (incl. `4× 36.2K` concurrent long-context KV slab + `128K` cold prefill + `17× 1080p` 2-GPU Vision DP2), `MemAvailable` remains **`11.51 GiB` (Rank 0) / `11.00 GiB` (Rank 1)** — **`2.2×` the `5.0 GiB` safety floor (`+6.0 GiB` headroom)** (vs `11.74 / 12.49 GiB` with 18 `rc2.5` flags OFF).
 
 ---
 
 ## Verified Live Measurements (`2× DGX Spark GB10`, Dual-Rail 200 GbE RoCEv2, `2200 MHz` GPU Cap)
 
-All direct hardware numbers below are measured live on `2× DGX Spark GB10` over Dual-Rail 200 GbE RoCEv2 (`context = 1,048,576`, KV pool `1,572,864`, `4 GiB` RAM prefix cache, `128 GiB` NVMe Spill v2, lossless MoE `router top_p = 1.0`, `TF_DS_VISION = 1`). `v1214-spark-rc2.4` UMA reclaim & agentic hardening measurements are listed separately from `v1214-spark-rc2.3` direct `read1(4096)` micro-benchmarks, `v1214-spark-rc2.1` `T = 0.7` sweeps, and historical pre-E-Means smoke checks.
+All direct hardware numbers below are measured live on `2× DGX Spark GB10` over Dual-Rail 200 GbE RoCEv2 (`context = 1,048,576`, KV pool `1,572,864`, `4 GiB` RAM prefix cache, `128 GiB` NVMe Spill v2, lossless MoE `router top_p = 1.0`, `TF_DS_VISION = 1`). `v1214-spark-rc2.5` matched `reps=3` A/B certification results are listed separately from `v1214-spark-rc2.4` UMA/hardening checks, `v1214-spark-rc2.3` direct `read1(4096)` micro-benchmarks, `v1214-spark-rc2.1` `T = 0.7` sweeps, and historical pre-E-Means smoke checks.
 
-### 1. `v1214-spark-rc2.4` Memory Reclaim & Agentic/I/O Hardening (Unchanged Frozen Weights)
+### 1. `v1214-spark-rc2.5` Blackwell `sm_121`, Algorithmic & 2-GPU Vision DP2 Speedups (Unchanged Frozen Weights)
+
+Measured live on the same `v1214-spark-rc2.5` binary with **18 `rc2.5` flags OFF** (all carried-forward `rc2.4`, `1M`, Vision, speculative decoding — **Keyed Gumbel Hedge** [distribution-exact counter-keyed Gumbel tree drafting], **INT8 Markov** [per-row symmetric INT8 Tensor-Core MTP draft scorer], and opt-in `LiteTree-DSpark` — flags remain ON) vs **all 18 `rc2.5` flags ON** (`reps=3` medians, locked `2200 MHz` clocks, `17/17` functional & correctness suites PASS, `4/4` `T = 0` golden SHA-256 bit-exact parity; decode `%` deltas are from unrounded medians and report aggregate `tok/s`):
+
+| Workload / Suite (`v1214-spark-rc2.5`, `reps=3` med) | 18 `rc2.5` Flags OFF (`rc2.4`-equiv.) | **`v1214-spark-rc2.5` (18 Flags ON)** | Verified Delta (ON vs OFF) |
+|---|---:|---:|---|
+| **`17× 1080p` Cold Vision TTFT** (`bs=1`, 8-bit PNGs, `16,509` tok, `cached=0`) | `23,465 ms` (`23.5 s`) | **`14,250 ms` (`14.3 s`)** | **`−9,215 ms` (`−39.3%`, `1.65×` faster)** via 2-GPU Vision DP2 + async prep |
+| **`17× 1080p` Warm Vision Replay** (`bs=1`, `15,872` cached tok) | `1,539.2 ms` | `1,547.6 ms` | `+8.4 ms` (`+0.5%`, parity) |
+| **Cold Prefill `128K`** (`~142.9K` natural-corpus tok, `cached=0`) | `3,633.8 tok/s` (`39,315 ms`) | **`3,734.3 tok/s` (`38,257 ms`)** | **`+2.77%` (`−1,058 ms`)** *(natural corpus; see Table 2 for `rc2.1` `131K` synthetic NIAH)* |
+| **Cold Prefill `46.5K`** (`~51.9K` tok, `cached=0`) | `3,691.9 tok/s` (`14,065 ms`) | **`3,763.6 tok/s` (`13,811 ms`)** | **`+1.94%` (`−254 ms`)** |
+| **Cold Prefill `32K`** (`~36.6K` tok, `cached=0`) | `3,697.0 tok/s` (`9,914 ms`) | **`3,764.9 tok/s` (`9,727 ms`)** | **`+1.84%` (`−187 ms`)** |
+| **Cold Prefill `8K`** (`~9.1K` tok, `cached=0`) | `3,418.7 tok/s` (`2,676 ms`) | **`3,478.8 tok/s` (`2,630 ms`)** | **`+1.76%` (`−46 ms`)** |
+| **Cold Prefill `2K`** (`~2.3K` tok, `cached=0`) | `2,762.7 tok/s` (`836.1 ms`) | `2,732.3 tok/s` (`844.6 ms`) | `−1.10%` (`+8.5 ms`; `+0.97%` vs `rc2.4` binary `2,706.0 tok/s`) |
+| **Warm Prefix Cache TTFT** (`bs=1`: `32K` [`36,604` tot / `36,352` cached, `252`-tok tail] / `8K` [`9,154` tot / `8,704` cached, `450`-tok tail]) | `317.8 ms` / `329.4 ms` | **`277.8 ms` / `320.0 ms`** | **`−40.0 ms` (`−12.6%`)** / **`−9.4 ms` (`−2.9%`)** |
+| **Long-Context Decode** (`9` cells: `1K / 32K / 128K` × `bs=1/2/4`, `T=0.7`, `thinking=off`, `max_tokens=256`, agg `tok/s`) | `1K`: `73.9 / 90.8 / 112.3`<br>`32K`: `70.3 / 92.7 / 111.5`<br>`128K`: `63.6 / 86.1 / 108.0` | **`1K`: `74.4 / 91.6 / 110.5`**<br>**`32K`: `73.8 / 95.3 / 115.3`**<br>**`128K`: `65.1 / 88.8 / 111.1`** | **`+2.15%` mean / `+2.71%` med** (`8/9` pos; `32K +2.71%..+5.07%`, `128K +2.38%..+3.10%`) |
+| **Looped-Depth Decode** (`8` cells: `40L / 52L / 64L / @auto` [adaptive `40L↔52L` recurrence via `sushi-dsv41-loop-v1`] × `bs=1/4`, `T=0.0`, `thinking=on`, `max_tokens=320`, agg `tok/s`) | `40L`: `82.8 / 138.8` · `52L`: `66.0 / 105.1`<br>`64L`: `53.0 / 80.6` · `@auto`: `68.5 / 111.9` | **`40L`: `83.1 / 138.3` · `52L`: `66.8 / 106.2`**<br>**`64L`: `55.2 / 82.5` · `@auto`: `69.7 / 114.9`** | **`+1.63%` mean / `+1.42%` med** (`7/8` pos; `64L +4.13%/+2.30%`, `@auto +1.74%/+2.67%`) |
+| **Short-Context Decode** (`14` cells, `<1K`, `T=0/0.7/1.0`, `thinking=off`, `max_tokens=300–400`, agg) & **Copy-Edit Prediction** (`4` cells, `T=0.0`, `thinking=off`, `max_tokens=900`, agg) | `code T=0.7 bs=4`: `148.1`<br>`without pred bs=4`: `184.1 tok/s` | **`code T=0.7 bs=4`: `149.9`**<br>**`without pred bs=4`: `188.3 tok/s`** | Short decode **`+0.21%` mean** (`9/14` pos); copy-edit **`+0.70%` mean** (`3/4` pos; `with pred bs=1` `187.5 → 188.4`) |
+| **Contended `bs=4` Interleave ITL** (`16K` / `32K` cold joiner, `< 500 ms`) | `394.8 / 388.9 ms` worst max | **`397.4 / 399.2 ms` worst max** | **PASS** (`>100 ms` below `500 ms` SLA) |
+| **NVMe Spill v2** (`18.3K` tok: cold seed → RAM → cold disk restore) | `5,455 → 326 → 1,093 ms` | **`5,383 → 306 → 1,113 ms`** | Seed `−72 ms`, RAM `−20 ms`, Disk `+20 ms` (`+1.8%`, `4.84×` vs cold prefill, `17,920` tok restored) |
+| **Idle / Worst-Case Stress `MemAvailable`** (Rank 0 / Rank 1; `5.0 GiB` safety floor) | `17.91 / 18.71 GiB` idle<br>`11.74 / 12.49 GiB` peak | **`18.03 / 17.06 GiB` idle**<br>**`11.51 / 11.00 GiB` peak** | **PASS** (**`2.2×` the `5.0 GiB` floor, `+6.0 GiB` headroom**; `13/13` online + `4/4` spill + `4/4` `T=0` SHA-256 bit-exact) |
+
+### 1b. Carried-Forward `v1214-spark-rc2.4` Memory Reclaim & Agentic/I/O Hardening (Unchanged Frozen Weights)
 
 | Capability / Measurement (`v1214-spark-rc2.4`) | `rc2.3` / OFF Baseline | **`v1214-spark-rc2.4` Verified** | Scope / Notes |
 |---|---:|---:|---|
 | Clean idle `MemAvailable` (Rank 0 / Rank 1) | `16.32 / 17.15 GiB` *(same-bin OFF)* | **`17.95 / 18.77 GiB`** | **`+1.63 / +1.62 GiB`** (`+3.25 GiB` cluster); `/dev/zero` NCCL shmem `1,353.4 → 234.0 MiB`/Spark |
 | Post-stress `MemAvailable` (multi-workload suite incl. `4× 36.2K` + `128K` prefill) | `11.87 / 13.22 GiB` *(`rc2.3`)* | **`14.39 / 15.09 GiB`** | **`+2.52 / +1.87 GiB`** (`+4.39 GiB` cluster); `100%` `T = 0` SHA-256 parity & `8/8` `bs=1 == bs=4` invariance |
-| Peak `128K` cold-prefill `MemAvailable` (`cached_tokens=0`) | `16.18 / 16.86 GiB` | **`17.80 / 18.46 GiB`** | **`+1.62 / +1.61 GiB`** headroom; same-binary cold prefill delta `−0.07%` (`8K`) to `−0.64%` (`32K`), `−0.36%` (`128K`) |
+| Peak `128K` cold-prefill `MemAvailable` (`cached_tokens=0`) | `16.18 / 16.86 GiB` | **`17.80 / 18.46 GiB`** | **`+1.62 / +1.60 GiB`** headroom; same-binary cold prefill delta `−0.07%` (`8K`) to `−0.64%` (`32K`), `−0.36%` (`128K`) |
 | Contended `bs=4` prefill interleave ITL (`16K` / `32K` cold joiner, `< 500 ms`) | `399.1 / 391.6 ms` | **`390.2 / 385.4 ms`** | Median max ITL (`1024 / 50 ms`); `4/4` exact needle recall on `4× 36.2K` (`~145K` active KV) |
 | `tool_choice="none"` KV prefix reuse (`TF_SERVER_KEEP_NONE_TOOLS=1`) | `0` cached / `5` tok | **`1,536` cached (sync & SSE)** / **`291` tok (`== auto`)** | `0` tool calls emitted; fixes OpenAI & Anthropic `/v1/messages/count_tokens` prefix-cache bust |
 | Nested DSML tool-call parser (`TF_SERVER_DSML_NESTED=1`) | `91/144` (truncated) | **`144/144` spaced & `150/150` unspaced exact** | Balanced depth tracking (`<｜DSML｜tool_calls>` & `<｜DSML｜function_calls>`), 100% sync == SSE parity |
 | Pre-image text snapshot on image swap (`TF_DS_PREIMAGE_MARK=1`, `2,461`-tok prompt) | `0` cached | **`1,024` cached tokens** | `red → blue` image swap reuses pre-image text prefix with `0` cross-image KV leakage |
 | Engram Linux AIO deadline (`TF_DS_ENGRAM_AIO_TIMEOUT_MS=30000`) | Unbounded wait | **30s monotonic deadline + `-EAGAIN` reap-retry** | Use-after-free-safe slot abandonment on NVMe stall; `6/6` fault tests pass; `0%` steady-state overhead |
 
-### 1b. Carried-Forward `v1214-spark-rc2.3` Direct `read1(4096)` Micro-Benchmarks (`T = 0` Greedy)
+### 1c. Carried-Forward `v1214-spark-rc2.3` Direct `read1(4096)` Micro-Benchmarks (`T = 0` Greedy)
 
 Measured with `TF_DS_TREE_SPEC=1` + `TF_DS_TREE_TEMP_ONLY=1` (greedy linear MTP drafting; opt-in `LiteTree-DSpark` is inactive at `T = 0`, explaining higher decode throughput than Table 2's stochastic `T = 0.7` `512`-token prose/code sweeps):
 
@@ -100,15 +122,15 @@ Measured with `TF_DS_TREE_SPEC=1` + `TF_DS_TREE_TEMP_ONLY=1` (greedy linear MTP 
 | Steady-state decode (`bs=1`, `8.5K` structured ledger prompt, `1,400`-tok gen, `reasoning_effort="low"`, `n=3` med) | **`115.4 tok/s`** (`40L` `D=1`) / **`88.0 tok/s`** (`52L` `D=2`) | Direct `read1(4096)` SSE streaming (`115.38` / `87.98 tok/s`) |
 | `4× 290.6K`-token concurrent streams (`max_tokens=131,072` each, `reasoning_effort="none"`) | **`99.90%` cache reuse (`290,304` tok), `0` drops** | `4/4` HTTP `200`, `0.81–2.46 s` Turn-2 warm-cache TTFT; `TF_DS_SLAB_INIT_HEADROOM=16384` cuts `bs=4` idle output-headroom lockup **8×** (`33.33% → 4.17%`) with bit-exact mid-decode grow (`16K → 16.9K`) and overlapping `DtoD` shift |
 | Adaptive `@auto` depth (`TF_DS_LOOP_AUTO_ONLY=1`, `TF_DS_LOOP_THINK_ONLY=1`, `TF_DS_LOOP_MIN_THINK_TOKENS=128`, `bs=1`, `n=1` spot checks) | **`109.7 tok/s`** routine (**`+29.2%`**) / **`103.3 tok/s`** visible code (**`+28.7%`**) | Routine Python (`91`-tok prompt, `55` think + `457` code, `effort="low"`) stays `40L` (`109.72 tok/s`) vs `always-52L auto` (`84.89 tok/s` with `TF_DS_LOOP_THINK_ONLY=0`, `TF_DS_LOOP_MIN_THINK_TOKENS=0`). Deep coding (`214`-tok prompt, `1,088` think + `512` visible code, `effort="high"`) escalates to `52L` at think token `128` (`74.71 tok/s` in `<think>`) and downshifts to `40L` on `</think>` (`103.32 tok/s` visible vs `always-52L auto` `80.29` visible / `79.35` overall and explicit `52L` `80.20` visible / `79.38` overall; overall `@auto` is `82.30 tok/s`, `+3.7%`, with one `~76 ms` `</think>` burst overlap). `TF_DS_LOOP_AUTO_ONLY=1` keeps explicit `D=2`/`D=3` untouched |
-| Mixed-depth `bs=4` parity — Run A (non-escalating) & Run B (token-`128` escalation) | **Run A: `4/4` bit-exact (`TF_DS_TREE_SPEC=1 + DC=1`); Run B: `4/4` bit-exact (`draft=false`)** | Run A: concurrent `40L + 52L + @auto` (routine) `+ @auto` (`effort="none"`). Run B: concurrent `40L + 52L + @auto` (`effort="high"` escalation) `+ @auto` (`effort="none"`) (under `draft=true`, batch-dependent speculative window width shifts the round crossing token `128` by `1–4` tok, which can cause benign trajectory divergence while keeping pure `40L`/`52L` prefix caches 100% isolated); follow-up `52L` probe after hybrid `5,610`-tok prompt + `768`-tok think `@auto` reuses `5,120` prompt-only tokens (`0` decode-checkpoint leakage) |
-| Contended `bs=4` prefill interleave (`1024 / 50 ms`, `3× 240`-tok `40L` decodes + `12,227`-tok prefill, `n=2`, `666` intervals) | **Worst overlap `p95` `386.7 ms` · Abs max `422.5 ms` (`0/666 >= 500 ms`)** | Prefill mean `2,583.1 tok/s`; worst-stream full `p95 = 363.2 ms`, worst-stream overlap `p95 = 386.7 ms` (`77.5 ms` headroom). Fallback: drop to `512 / 100 ms` if heavy `bs=4` `D=2`/`D=3` or `>12.2K` prefills breach `500 ms` |
+| Mixed-depth `bs=4` parity — Run A (non-escalating) & Run B (token-`128` escalation) | **Run A: `4/4` bit-exact (`TF_DS_TREE_SPEC=1` + `TF_DS_DECODE_CACHE_COMMIT=1`); Run B: `4/4` bit-exact (speculative drafting off, `draft=false`)** | Run A: concurrent `40L + 52L + @auto` (routine) `+ @auto` (`effort="none"`). Run B: concurrent `40L + 52L + @auto` (`effort="high"` escalation) `+ @auto` (`effort="none"`) (with speculative drafting on [`draft=true`], batch-dependent speculative window width shifts the round crossing token `128` by `1–4` tok, which can cause benign trajectory divergence while keeping pure `40L`/`52L` prefix caches 100% isolated); follow-up `52L` probe after hybrid `5,610`-tok prompt + `768`-tok think `@auto` reuses `5,120` prompt-only tokens (`0` decode-checkpoint leakage) |
+| Contended `bs=4` prefill interleave (`1024 / 50 ms`, `3× 240`-tok `40L` decodes + `12,227`-tok prefill, `n=2`, `666` intervals) | **Worst overlap `p95` `386.7 ms` · Abs max `422.5 ms` (`0/666 >= 500 ms`)** | Prefill mean `2,583.1 tok/s`; worst-stream full `p95 = 363.2 ms`, worst-stream overlap `p95 = 386.7 ms`, abs-max headroom `77.5 ms` below `500 ms`. Fallback: drop to `512 / 100 ms` if heavy `bs=4` `D=2`/`D=3` or `>12.2K` prefills breach `500 ms` |
 | Multi-turn Vision + KV Prefix Warm Replay (`17× 1080p` frames, `TF_DS_VISION_PREP_CACHE=1`, `256 MiB` LRU, `n=3` med) | **`22.5 s` → `3.20 s` → `1.49 s`** *(end-to-end turn wall-clock med)* | Combines KV prefix reuse (`15,360` / `16,384` cached tokens) + Rank 0 ViT patch-prep LRU (no isolated `TF_DS_VISION_PREP_CACHE=0` control in this row): Turn 1 cold (`15.5K` tok) → Turn 2 (`15.4K` hit) → Turn 3 (`16.4K` hit) |
 
 ### 2. Core Prefill, Decode & Reasoning Baselines (Same Frozen Weights)
 
 | Metric | Verified Result | Engine / Scope Notes |
 |---|---:|---|
-| Cold prefill (`46.5K` / `128K` needle-in-a-haystack) | **`3,603.5`** / **`3,841.9 tok/s`** | `1.70×` faster than `EXL3 2.9 bpw` (`2,119.9 tok/s` at `46.5K`); `1/1` needle pass at `128K` |
+| Cold prefill (`46.5K` / `131K` synthetic NIAH; `v1214-spark-rc2.1` pre-`NCCL_TRIM`) | **`3,603.5`** / **`3,841.9 tok/s`** | `1.70×` faster than `EXL3 2.9 bpw` (`2,119.9 tok/s` at `46.5K` on `2× DGX Spark`); `1/1` needle pass (synthetic `131K` NIAH vs Table 1's `142.9K` natural corpus) |
 | `512`-tok `T = 0.7` decode (`<1K` prompt, `v1214-spark-rc2.1` + opt-in `LiteTree-DSpark`) | **`96.1`** (`bs=1`) / **`156.1`** (`bs=4` agg, `39.0`/stream) **`tok/s`** | Code, thinking OFF (`62.4` `bs=1` / `114.9` `bs=4` agg [`28.7`/stream] on thinking-ON prose; `47.7` at `52L` `D=2`, `38.7` at `64L` `D=3`) |
 | `AIME 2025 I & II (#11–#15)` (`bs=4`, `effort="high"`, `T=0.7`) | **`10/10` (`100%`)** at `D=1` (`40L`) & `D=3` (`64L`) | `141.83 agg tok/s` (`35.5`/stream, `D=1`, `516.2 s`) / `86.84 agg tok/s` (`21.7`/stream, `D=3`, `863.8 s`), `100%` natural `stop` (`v1214-spark-rc2.1` + `LiteTree`) |
 | `GPQA Diamond` (24-Q slice, `bs=4`, `effort="high"`, `T=0.7`) | **`22/24` (`91.7%`)** at `D=1` (`40L`) & `D=2` (`52L`) | `610.1 s` (`D=1`, `131.55 agg tok/s`, `32.9`/stream) / `769.9 s` (`D=2`, `100.30 agg tok/s`, `25.1`/stream), `24/24` natural `stop` |
@@ -128,30 +150,58 @@ Measured on the earlier pre-E-Means uniform 4-bit `W_down` revision (identical 3
 
 ---
 
-## Verified `v1214-spark-rc2.4` Runtime Toggle Block
+## Verified `v1214-spark-rc2.5` Runtime Toggle Block
 
-All `v1214-spark-rc2.4` engine features are opt-in in compiled engine defaults (bit-exact `rc2.3` fallback when unset/`0`) and pre-configured by the companion recipe (`engine/env.direct-fp8-1214.example`, `scripts/config.env.example`, and `./scripts/spark-setup`):
+All 18 `v1214-spark-rc2.5` and 4 `rc2.4` TensorFold engine flags default to OFF in the compiled binary (bit-exact fallback when unset/`0`; `NCCL_*` and `MALLOC_*` are library/glibc env vars — unset them for legacy behavior). All of them are pre-configured by the companion recipe (`engine/env.direct-fp8-1214.example`, `scripts/config.env.example`, and `./scripts/spark-setup`); reference Podman/Docker `-e` flags:
 
-```bash
-# Verified v1214-spark-rc2.4 container env flags (2x DGX Spark, 128.00 GiB UMA/node)
-# Compiled-in engine defaults remain backward-compatible opt-in (0 = legacy behavior).
--e NCCL_MAX_NCHANNELS=4                # ENGINE_NCCL_TRIM=1: trims /dev/zero NCCL shmem 1,353 -> 234 MiB/Spark (+3.25 GiB cluster idle)
+```text
+# Reference container -e flags for 2x DGX Spark (128.00 GiB UMA/node; set in engine/env.direct-fp8-1214.example)
+# --- v1214-spark-rc2.5 Blackwell sm_121, algorithmic & 2-GPU Vision DP2 speedups (18 flags) ---
+-e TF_DS_TOPK_RADIX_V2=1               # 1-2 pass warp-aggregated radix top-k (n >= 4096) + PDL
+-e TF_DS_TOPK_FUSED_GATHER=1           # fused tile-gather + top-k + sort
+-e TF_DS_INDEX_SCORE_U32=1             # 4-byte u32 streaming .EF prefill index scores
+-e TF_DS_L2_PERSIST=1                  # strict 4 MiB GB10 persisting L2 window pinning decode scratch
+-e TF_DS_TREE_PDL=1                    # Blackwell Programmatic Dependent Launch across tree planning kernels
+-e TF_DS_LOOP_PDL=1                    # Blackwell Programmatic Dependent Launch across recurrent loop kernels
+-e TF_DS_PROMPT_CACHE_TRIE=1           # block-hashed prefix index + O(1) dual-LRU in prompt cache
+-e TF_DS_SPILL_TRIE=1                  # block-chain prefix trie + O(N log N) conversation-bucketed spill eviction
+-e TF_DS_SLAB_FAST_PLACE=1             # O(K) sorted-interval KV-slab placement
+-e TF_DS_TOK_FAST=1                    # open-addressed BPE word cache + [256]u32 LUT + SIMD JSON + zero-alloc SSE
+-e TF_DS_VISION_FAST=1                 # 8-bit PNG + ARM CRC32X + MT NEON/SVE2 bicubic image prep
+-e TF_DS_SUFFIX_FLAT=1                 # flat intrusive SuffixLookup + O(1) graph-cache LRU
+-e TF_DS_DENSE_V4=1                    # sm_121 dense3_v4 small-window banded decode (uses dsv41_dense3_v4.fatbin)
+-e TF_DS_SPARSE_MLA_EF=1               # STG.E.EF write-only out + q .EF + ordered REDUX in sparse MLA prefill
+-e TF_DS_VISION_PAR_PREP=1             # parallel multi-image host preparation
+-e TF_DS_VISION_ASYNC=1                # pinned zero-sync ViT patch uploads
+-e TF_DS_VISION_DP2=1                  # 2-GPU Data-Parallel ViT across both Sparks (17x 1080p: 23.5s -> 14.3s; needs /model/model-vision.safetensors on both ranks)
+-e TF_DS_ENGRAM_ASYNC_COMM=1           # async GPU Engram prefill communication
+# --- Carried-forward v1214-spark-rc2.4 UMA reclaim (unset for legacy) & agentic/AIO hardening (0=legacy) ---
+-e NCCL_MAX_NCHANNELS=4                # recipe ENGINE_NCCL_TRIM=1: trims /dev/zero NCCL shmem 1,353 -> 234-244 MiB/Spark (+3.25 GiB cluster idle)
 -e NCCL_BUFFSIZE=2097152
 -e NCCL_PROTO=Simple
--e MALLOC_ARENA_MAX=2                  # ENGINE_MALLOC_TUNING=1: caps glibc arenas/heap under sustained load (+4.39 GiB cluster post-stress)
+-e MALLOC_ARENA_MAX=2                  # recipe ENGINE_MALLOC_TUNING=1: caps glibc arenas/heap under sustained load (+4.39 GiB cluster post-stress)
 -e MALLOC_MMAP_THRESHOLD_=131072
 -e MALLOC_TRIM_THRESHOLD_=131072
 -e TF_DS_ENGRAM_AIO_TIMEOUT_MS=30000   # 30s monotonic Engram Linux AIO deadline + -EAGAIN reap-retry (0=legacy)
 -e TF_SERVER_KEEP_NONE_TOOLS=1         # keeps prompt tool schema on tool_choice="none" (KV cache hit, 0 tool calls emitted)
 -e TF_SERVER_DSML_NESTED=1             # balanced nested DSML + <｜DSML｜function_calls> parser (sync & SSE exact)
 -e TF_DS_PREIMAGE_MARK=1               # grid-aligned pre-image text snapshot mark for zero-leakage image-swap KV reuse
+# --- Core 1M context, 1.5M KV pool, vision, speculative drafting, prefix cache & NVMe Spill v2 ---
+-e TF_DS_VISION=1                      # enables 32-layer ViT sidecar (required for multimodal & TF_DS_VISION_DP2=1)
+-e TF_DS_TREE_SPEC=1                   # enables Marginal Value Theory (MVT) speculative tree drafting & verification
+-e TF_DS_TREE_TEMP_ONLY=1              # applies tree branching at T > 0 while preserving exact linear MTP at T = 0
+-e TF_DS_R66_HEDGE=1                   # enables Keyed Gumbel Hedge (distribution-exact counter-keyed Gumbel tree drafting; R66 is the frozen compiled flag prefix)
+-e TF_DS_R66_HEDGE_W=0.50              # Keyed Gumbel Hedge mixing weight
+-e TF_DS_MARKOV_Q8=1                   # enables INT8 Markov head (per-row symmetric INT8 Tensor-Core MTP draft scorer, 16.06 MiB/rank)
+# -e TF_DS_R66_LITETREE_PATH=/litetree/litetree_dspark_v1.bin  # optional 457.7 KiB BF16 tree rescorer (opt-in via LITETREE_PATH in scripts/config.env)
+# -e TF_DS_LOOP_DIR=/loop-adapter                              # optional native 1214 3-depth loop adapter (opt-in via --experimental-looping)
 -e TF_DS_POOL=1572864                  # 1.5x native 1M context MLA KV pool (1,572,864 tokens; 1,335 MiB/rank)
--e TF_DS_PROMPT_CACHE_GIB=4            # 17.95 / 18.77 GiB clean idle UMA pre-alloc (14.39 / 15.09 GiB post-stress)
+-e TF_DS_PROMPT_CACHE_GIB=4            # 18.03 / 17.06 GiB (R0/R1) clean idle UMA w/ DP2 Vision (11.51 / 11.00 GiB worst-case stress)
 -e TF_DS_DECODE_CACHE_COMMIT=1         # checkpoint accepted decode prefixes at 512-tok grid crossings (auto-skipped on hybrid @auto)
 -e TF_DS_PROMPT_CACHE_GRID=512         # 512-tok cache & NVMe spill grid (compiled-in default: 2048)
 -e TF_DS_VISION_PREP_CACHE=1           # Rank 0 SHA-256 LRU for prepared ViT image patches
 -e TF_DS_VISION_PREP_CACHE_MIB=256     # holds up to 24 max-patch 1080p frames (raise to 512 for 25-49 frames)
--e TF_DS_PREFILL_INTERLEAVE_CHUNK=1024 # proven <500 ms ITL (390/385 ms med max @ 16K/32K); drop to 512/100 if D=2/D=3 breaches 500 ms
+-e TF_DS_PREFILL_INTERLEAVE_CHUNK=1024 # proven <500 ms ITL (397/399 ms worst max @ 16K/32K); drop to 512/100 if D=2/D=3 breaches 500 ms
 -e TF_DS_PREFILL_INTERLEAVE_MS=50
 -e TF_DS_SLAB_INIT_HEADROOM=16384      # caps initial KV reserve to len+16K (4.17% lockup at bs=4) + on-demand grow/relocate (0=legacy)
 -e TF_DS_LOOP_AUTO_ONLY=1              # scopes THINK_ONLY & MIN_THINK_TOKENS strictly to loop_mode="auto" (explicit D=2/D=3 invariant)
@@ -164,13 +214,15 @@ All `v1214-spark-rc2.4` engine features are opt-in in compiled engine defaults (
 
 ## Quick Verification & Usage
 
-1. **Download & verify integrity (top-level `SHA256SUMS.txt` verifies all `336/336` payload files):**
+*(Disk tip: if your Head Spark does not have `~88 GiB` spare temporary disk for both ranks before syncing Rank 1, clone the companion recipe in Step 3 and run `./scripts/spark-setup wizard && ./scripts/spark-setup download-plan` first for rank-split staging commands.)*
+
+1. **Download & verify integrity (top-level `SHA256SUMS.txt` verifies all `336/336` hashed payload files; `hf download` requires `huggingface_hub >= 0.34`):**
    ```bash
    hf download mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8 --local-dir /srv/models/dsv41-1214-hf-pack
    cd /srv/models/dsv41-1214-hf-pack && sha256sum -c SHA256SUMS.txt
    ```
-   *(Each node only needs its own rank shards: Rank 0 uses `tfpw/*rank0*.fp8.tffpw` + `rank-cache/rank0of2-*.bin`; Rank 1 uses `tfpw/*rank1*.fp8.tffpw` + `rank-cache/rank1of2-*.bin`, plus `dense-overlay/`, `tables/`, `kit/`, and optional `adapters/` on both nodes. Both top-level `SHA256SUMS.txt` [all `336/336` bundled files] and `kit/tools/verify_kit.sh` [all `223/223` kit files] verify cleanly.)*
-2. **Fetch external official Engram shards (`189.1 GiB`):**
+   *(Each node only needs its own rank shards — pass `--ignore-missing` to `sha256sum -c` on a rank-split node: Rank 0 uses `tfpw/*rank0*.fp8.tffpw` + `rank-cache/rank0of2-*.bin`; Rank 1 uses `tfpw/*rank1*.fp8.tffpw` + `rank-cache/rank1of2-*.bin`, plus `dense-overlay/`, `tables/`, `kit/`, and optional `adapters/` on both nodes. Both top-level `SHA256SUMS.txt` [all `336/336` hashed payload files, excl. `manifest.json` & `SHA256SUMS.txt`] and `kit/tools/verify_kit.sh` [all `223/223` hashed kit payload files] verify cleanly.)*
+2. **Fetch external official Engram shards (`189.1 GiB`) onto both Sparks (or download on Head Spark and `rsync` to Worker Spark):**
    ```bash
    hf download deepseek-ai/DeepSeek-V4.1-Flash-1214 \
      model-00047-of-00048.safetensors model-00048-of-00048.safetensors model.safetensors.index.json \
@@ -207,7 +259,7 @@ This package combines upstream **MIT**-licensed model components with **Apache-2
 ## Limitations & Safety Notes
 
 - Requires **2× NVIDIA DGX Spark (GB10, `sm_121`, `128 GiB` UMA each)** connected over Dual-Rail 200 GbE RoCEv2 (single-rail 200 GbE works but was not separately benchmarked). Single-node deployment is not supported for TP2 shards.
-- Pair these weights with [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold) tag **`v1214-spark-rc2.4`** and the bundled `tables/pw_fp8_tables.bin` (`0a51fc71…`); mismatched lookup tables fail digest validation (`Tfq3Mismatch`).
+- Pair these weights with [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold) tag **`v1214-spark-rc2.5`** and the bundled `tables/pw_fp8_tables.bin` (`0a51fc71…`); mismatched lookup tables fail digest validation (`Tfq3Mismatch`).
 - Do **not** load loop adapters trained on earlier DeepSeek-V4.1 checkpoint revisions (such as `1017`) onto `1214` weights — use only the bundled `adapters/sushi-dsv41-loop-v1/`.
 - Upgrading the engine tag changes the NVMe Spill v2 compatibility digest and starts a clean per-rank spill directory; restart Rank 0 and Rank 1 together.
 - Quantized weights inherit the capabilities, biases, and safety profile of `deepseek-ai/DeepSeek-V4.1-Flash-1214`.

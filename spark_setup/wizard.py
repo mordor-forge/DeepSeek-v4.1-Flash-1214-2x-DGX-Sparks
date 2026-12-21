@@ -404,7 +404,7 @@ def build_download_plan(cfg: ClusterConfig) -> dict[str, Any]:
                 "Zero offline rank-cache build needed: `rank-cache/` ships pre-built TP2 caches "
                 f"({RANK0_CACHE_GLOB} and {RANK1_CACHE_GLOB}) alongside `dense-overlay/` ({DENSE_OVERLAY_VISION_SHARD})."
             ),
-            "Verify the downloaded pack with top-level `sha256sum --check SHA256SUMS.txt` (334/334 files).",
+            "Verify the downloaded pack with top-level `sha256sum --check SHA256SUMS.txt` (336/336 files).",
             "Engram shards 47-48 (~189.1 GiB) are fetched directly from official deepseek-ai/DeepSeek-V4.1-Flash-1214.",
             f"Optional adapters live under `{HF_OPTIONAL_LITETREE_FILE}` and `{HF_OPTIONAL_ADAPTER_SUBDIR}` inside the pack.",
         ],
@@ -429,7 +429,7 @@ def format_download_plan(plan: dict[str, Any]) -> str:
             "1. Download plug-and-play weight pack (tables/, kit/, dense-overlay/, rank-cache/, tfpw/, adapters/):",
             f"   {cmds['download_quantized_pack']}",
             "",
-            "2. Verify SHA-256 checksums (334/334 files):",
+            "2. Verify SHA-256 checksums (336/336 files):",
             f"   (cd {posix_quote(plan['weights_pack_dir'])} && sha256sum --check SHA256SUMS.txt)",
             "",
             f"3. Download official Engram shards 47-48 (~189.1 GiB from {plan['engram_repo']}):",

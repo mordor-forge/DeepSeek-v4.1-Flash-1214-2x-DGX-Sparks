@@ -3,7 +3,7 @@
 set -euo pipefail
 
 RUNTIME="podman"
-IMAGE="localhost/tensorfold-dsv41:v1214-spark-rc2.4"
+IMAGE="localhost/tensorfold-dsv41:v1214-spark-rc2.5"
 MODEL_DIR=""
 OUT_DIR=""
 RANK="0"

@@ -16,15 +16,19 @@ from .defaults import (
     DEFAULT_CONTAINER_NAME,
     DEFAULT_CONTEXT_TOKENS,
     DEFAULT_DECODE_CACHE_COMMIT,
+    DEFAULT_DENSE_V4,
     DEFAULT_DRM_CARD,
     DEFAULT_ENGINE_MALLOC_TUNING,
     DEFAULT_ENGINE_NCCL_TRIM,
     DEFAULT_ENGRAM_AIO_TIMEOUT_MS,
+    DEFAULT_ENGRAM_ASYNC_COMM,
     DEFAULT_GRAPH_CAP,
     DEFAULT_HF_WEIGHTS_REPO,
     DEFAULT_HOST,
     DEFAULT_IMAGE,
+    DEFAULT_INDEX_SCORE_U32,
     DEFAULT_KV_POOL_TOKENS,
+    DEFAULT_L2_PERSIST,
     DEFAULT_LOOP_AUTO_ONLY,
     DEFAULT_LOOP_DEPTH,
     DEFAULT_LOOP_MIN_THINK_TOKENS,
@@ -32,6 +36,7 @@ from .defaults import (
     DEFAULT_LOOP_MVT_T1,
     DEFAULT_LOOP_MVT_T2,
     DEFAULT_LOOP_MVT_T3,
+    DEFAULT_LOOP_PDL,
     DEFAULT_LOOP_THINK_ONLY,
     DEFAULT_MASTER_ADDR,
     DEFAULT_MASTER_PORT,
@@ -47,18 +52,31 @@ from .defaults import (
     DEFAULT_PREIMAGE_MARK,
     DEFAULT_PROMPT_CACHE_GIB,
     DEFAULT_PROMPT_CACHE_GRID,
+    DEFAULT_PROMPT_CACHE_TRIE,
     DEFAULT_RDMA_GID_INDEX,
     DEFAULT_RDMA_HCAS,
     DEFAULT_RUNTIME,
     DEFAULT_SERVED_NAME,
     DEFAULT_SERVER_DSML_NESTED,
     DEFAULT_SERVER_KEEP_NONE_TOOLS,
+    DEFAULT_SLAB_FAST_PLACE,
     DEFAULT_SLAB_INIT_HEADROOM,
     DEFAULT_SOCKET_IFNAME,
+    DEFAULT_SPARSE_MLA_EF,
     DEFAULT_SPILL_MIN_TOKENS,
+    DEFAULT_SPILL_TRIE,
     DEFAULT_STREAMS,
+    DEFAULT_SUFFIX_FLAT,
     DEFAULT_TENSORFOLD_FORK_TAG,
     DEFAULT_TENSORFOLD_FORK_URL,
+    DEFAULT_TOK_FAST,
+    DEFAULT_TOPK_FUSED_GATHER,
+    DEFAULT_TOPK_RADIX_V2,
+    DEFAULT_TREE_PDL,
+    DEFAULT_VISION_ASYNC,
+    DEFAULT_VISION_DP2,
+    DEFAULT_VISION_FAST,
+    DEFAULT_VISION_PAR_PREP,
     DEFAULT_VISION_PREP_CACHE,
     DEFAULT_VISION_PREP_CACHE_MIB,
     DEFAULT_WEIGHT_PROFILE,
@@ -185,7 +203,7 @@ class ClusterConfig:
     engram_repo: str = DEFAULT_OFFICIAL_ENGRAM_REPO
     env_profile: str = "engine/env.direct-fp8-1214.example"
 
-    # Serving parameters (v1214-spark-rc2.4: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill, lossless MoE)
+    # Serving parameters (v1214-spark-rc2.5: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill, lossless MoE)
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     served_name: str = DEFAULT_SERVED_NAME
@@ -213,6 +231,24 @@ class ClusterConfig:
     tf_server_keep_none_tools: bool = DEFAULT_SERVER_KEEP_NONE_TOOLS
     tf_server_dsml_nested: bool = DEFAULT_SERVER_DSML_NESTED
     tf_ds_preimage_mark: bool = DEFAULT_PREIMAGE_MARK
+    tf_ds_topk_radix_v2: bool = DEFAULT_TOPK_RADIX_V2
+    tf_ds_topk_fused_gather: bool = DEFAULT_TOPK_FUSED_GATHER
+    tf_ds_index_score_u32: bool = DEFAULT_INDEX_SCORE_U32
+    tf_ds_l2_persist: bool = DEFAULT_L2_PERSIST
+    tf_ds_tree_pdl: bool = DEFAULT_TREE_PDL
+    tf_ds_loop_pdl: bool = DEFAULT_LOOP_PDL
+    tf_ds_prompt_cache_trie: bool = DEFAULT_PROMPT_CACHE_TRIE
+    tf_ds_spill_trie: bool = DEFAULT_SPILL_TRIE
+    tf_ds_slab_fast_place: bool = DEFAULT_SLAB_FAST_PLACE
+    tf_ds_tok_fast: bool = DEFAULT_TOK_FAST
+    tf_ds_vision_fast: bool = DEFAULT_VISION_FAST
+    tf_ds_suffix_flat: bool = DEFAULT_SUFFIX_FLAT
+    tf_ds_dense_v4: bool = DEFAULT_DENSE_V4
+    tf_ds_sparse_mla_ef: bool = DEFAULT_SPARSE_MLA_EF
+    tf_ds_vision_par_prep: bool = DEFAULT_VISION_PAR_PREP
+    tf_ds_vision_async: bool = DEFAULT_VISION_ASYNC
+    tf_ds_vision_dp2: bool = DEFAULT_VISION_DP2
+    tf_ds_engram_async_comm: bool = DEFAULT_ENGRAM_ASYNC_COMM
 
     # Storage paths on rank 0 (head Spark) — zero-build live HF layout
     r0_model_dir: str = "/srv/models/dsv41-1214-dense-overlay"
@@ -429,7 +465,7 @@ class ClusterConfig:
             f"HF_WEIGHTS_REPO={_env_quote(self.hf_weights_repo)}",
             f"ENGRAM_REPO={_env_quote(self.engram_repo)}",
             "",
-            "# Serving defaults (v1214-spark-rc2.4: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill)",
+            "# Serving defaults (v1214-spark-rc2.5: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill)",
             f"HOST={_env_quote(self.host)}",
             f"PORT={_env_quote(str(self.port))}",
             f"SERVED_NAME={_env_quote(self.served_name)}",
@@ -457,6 +493,24 @@ class ClusterConfig:
             f"TF_SERVER_KEEP_NONE_TOOLS={_env_quote('1' if self.tf_server_keep_none_tools else '0')}",
             f"TF_SERVER_DSML_NESTED={_env_quote('1' if self.tf_server_dsml_nested else '0')}",
             f"TF_DS_PREIMAGE_MARK={_env_quote('1' if self.tf_ds_preimage_mark else '0')}",
+            f"TF_DS_TOPK_RADIX_V2={_env_quote('1' if self.tf_ds_topk_radix_v2 else '0')}",
+            f"TF_DS_TOPK_FUSED_GATHER={_env_quote('1' if self.tf_ds_topk_fused_gather else '0')}",
+            f"TF_DS_INDEX_SCORE_U32={_env_quote('1' if self.tf_ds_index_score_u32 else '0')}",
+            f"TF_DS_L2_PERSIST={_env_quote('1' if self.tf_ds_l2_persist else '0')}",
+            f"TF_DS_TREE_PDL={_env_quote('1' if self.tf_ds_tree_pdl else '0')}",
+            f"TF_DS_LOOP_PDL={_env_quote('1' if self.tf_ds_loop_pdl else '0')}",
+            f"TF_DS_PROMPT_CACHE_TRIE={_env_quote('1' if self.tf_ds_prompt_cache_trie else '0')}",
+            f"TF_DS_SPILL_TRIE={_env_quote('1' if self.tf_ds_spill_trie else '0')}",
+            f"TF_DS_SLAB_FAST_PLACE={_env_quote('1' if self.tf_ds_slab_fast_place else '0')}",
+            f"TF_DS_TOK_FAST={_env_quote('1' if self.tf_ds_tok_fast else '0')}",
+            f"TF_DS_VISION_FAST={_env_quote('1' if self.tf_ds_vision_fast else '0')}",
+            f"TF_DS_SUFFIX_FLAT={_env_quote('1' if self.tf_ds_suffix_flat else '0')}",
+            f"TF_DS_DENSE_V4={_env_quote('1' if self.tf_ds_dense_v4 else '0')}",
+            f"TF_DS_SPARSE_MLA_EF={_env_quote('1' if self.tf_ds_sparse_mla_ef else '0')}",
+            f"TF_DS_VISION_PAR_PREP={_env_quote('1' if self.tf_ds_vision_par_prep else '0')}",
+            f"TF_DS_VISION_ASYNC={_env_quote('1' if self.tf_ds_vision_async else '0')}",
+            f"TF_DS_VISION_DP2={_env_quote('1' if self.tf_ds_vision_dp2 else '0')}",
+            f"TF_DS_ENGRAM_ASYNC_COMM={_env_quote('1' if self.tf_ds_engram_async_comm else '0')}",
             "",
             "# Model artifacts on rank 0 (head Spark) — zero-build live HF layout",
             f"R0_MODEL_DIR={_env_quote(self.r0_model_dir)}",
@@ -608,6 +662,28 @@ class ClusterConfig:
             cfg.tf_server_dsml_nested = _as_bool(raw["TF_SERVER_DSML_NESTED"], cfg.tf_server_dsml_nested)
         if "TF_DS_PREIMAGE_MARK" in raw:
             cfg.tf_ds_preimage_mark = _as_bool(raw["TF_DS_PREIMAGE_MARK"], cfg.tf_ds_preimage_mark)
+        for env_key, attr in (
+            ("TF_DS_TOPK_RADIX_V2", "tf_ds_topk_radix_v2"),
+            ("TF_DS_TOPK_FUSED_GATHER", "tf_ds_topk_fused_gather"),
+            ("TF_DS_INDEX_SCORE_U32", "tf_ds_index_score_u32"),
+            ("TF_DS_L2_PERSIST", "tf_ds_l2_persist"),
+            ("TF_DS_TREE_PDL", "tf_ds_tree_pdl"),
+            ("TF_DS_LOOP_PDL", "tf_ds_loop_pdl"),
+            ("TF_DS_PROMPT_CACHE_TRIE", "tf_ds_prompt_cache_trie"),
+            ("TF_DS_SPILL_TRIE", "tf_ds_spill_trie"),
+            ("TF_DS_SLAB_FAST_PLACE", "tf_ds_slab_fast_place"),
+            ("TF_DS_TOK_FAST", "tf_ds_tok_fast"),
+            ("TF_DS_VISION_FAST", "tf_ds_vision_fast"),
+            ("TF_DS_SUFFIX_FLAT", "tf_ds_suffix_flat"),
+            ("TF_DS_DENSE_V4", "tf_ds_dense_v4"),
+            ("TF_DS_SPARSE_MLA_EF", "tf_ds_sparse_mla_ef"),
+            ("TF_DS_VISION_PAR_PREP", "tf_ds_vision_par_prep"),
+            ("TF_DS_VISION_ASYNC", "tf_ds_vision_async"),
+            ("TF_DS_VISION_DP2", "tf_ds_vision_dp2"),
+            ("TF_DS_ENGRAM_ASYNC_COMM", "tf_ds_engram_async_comm"),
+        ):
+            if env_key in raw:
+                setattr(cfg, attr, _as_bool(raw[env_key], getattr(cfg, attr)))
 
         for env_key, attr in (
             ("R0_MODEL_DIR", "r0_model_dir"),
