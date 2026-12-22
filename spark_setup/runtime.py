@@ -77,7 +77,7 @@ def build_serving_env_map(
     *,
     repo_root: Path | None = None,
 ) -> dict[str, str]:
-    """Merge base env profile + verified v1214-spark-rc2.6 serving overrides."""
+    """Merge base env profile + verified v1214-spark-rc2.8 serving overrides."""
     env: dict[str, str] = {}
 
     # 1. Load checked-in env profile if available (for Direct-FP8 modes)
@@ -88,7 +88,7 @@ def build_serving_env_map(
         if prof_path.is_file():
             env.update(parse_env_file(prof_path))
 
-    # 2. Core RDMA, NCCL, and v1214-spark-rc2.6 serving pool env vars
+    # 2. Core RDMA, NCCL, and v1214-spark-rc2.8 serving pool env vars
     env.update(
         {
             "HF_HUB_OFFLINE": "1",
@@ -139,6 +139,9 @@ def build_serving_env_map(
             "TF_DS_VISION_ASYNC": "1" if (cfg.vision_enabled and cfg.tf_ds_vision_async) else "0",
             "TF_DS_VISION_DP2": "1" if (cfg.vision_enabled and cfg.tf_ds_vision_dp2) else "0",
             "TF_DS_ENGRAM_ASYNC_COMM": "1" if cfg.tf_ds_engram_async_comm else "0",
+            "TF_DS_TFQ3_FP8_GU_OPT": "1" if cfg.tf_ds_tfq3_fp8_gu_opt else "0",
+            "TF_DS_GRAMMAR_SPEC": "1" if cfg.tf_ds_grammar_spec else "0",
+            "TF_DS_GRAMMAR_SPEC_PRUNE": "1" if cfg.tf_ds_grammar_spec_prune else "0",
         }
     )
 

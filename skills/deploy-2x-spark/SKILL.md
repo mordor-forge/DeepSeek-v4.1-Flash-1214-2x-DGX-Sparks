@@ -1,9 +1,9 @@
 ---
 name: deploy-2x-spark
-description: Preflight, configure, build, and deploy DeepSeek-V4.1-Flash-1214 on 2x NVIDIA DGX Spark (Podman default, Docker optional). Use when running spark-setup doctor checks, generating scripts/config.env, staging weights and official Engram shards 47-48, building the pinned TensorFold v1214-spark-rc2.7 container, or starting and stopping the two-Spark server.
+description: Preflight, configure, build, and deploy DeepSeek-V4.1-Flash-1214 on 2x NVIDIA DGX Spark (Podman default, Docker optional). Use when running spark-setup doctor checks, generating scripts/config.env, staging weights and official Engram shards 47-48, building the pinned TensorFold v1214-spark-rc2.8 container, or starting and stopping the two-Spark server.
 ---
 
-Deploy [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) (**552B MoE**, `8B` active prefill / `16B` active decode, `40` base layers `L00–L39` where `D = 1` = `40L` base depth) across **two NVIDIA DGX Spark (GB10, `sm_121`, `128.00 GiB` Unified Memory Architecture [UMA] each, `256 GiB` cluster total)** over Dual-Rail 200 GbE RoCEv2 using TensorFold **`v1214-spark-rc2.7`**.
+Deploy [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) (**552B MoE**, `8B` active prefill / `16B` active decode, `40` base layers `L00–L39` where `D = 1` = `40L` base depth) across **two NVIDIA DGX Spark (GB10, `sm_121`, `128.00 GiB` Unified Memory Architecture [UMA] each, `256 GiB` cluster total)** over Dual-Rail 200 GbE RoCEv2 using TensorFold **`v1214-spark-rc2.8`**.
 
 > **Direct-FP8 (`-FP8`) naming & memory closure:** The weight pack [`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`](https://huggingface.co/mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8) is named `-FP8` because Blackwell Tensor Cores execute **Direct-FP8 (`E4M3`) compute** directly from custom quantized codebooks — **not** dense 8-bit FP8 weight storage. Active GPU-resident weights (`~84.5 GiB`/Spark, `~2.63 bpw` effective overall across `552B` resident parameters) combine **37 MoE layers in `2.56 bpw TFQ3` (TensorFold 3-bit-class codebook) Direct-FP8** (`75.29 GiB`/rank) with **`EXL3` dense/attention/head + `L20–L22` layers** (`~9.2 GiB`/rank active GPU memory loaded from `12.98 GiB`/rank pre-built `rank-cache/` files). The **`189.1 GiB`/node** official Engram N-gram lookup tables (`deepseek-ai/DeepSeek-V4.1-Flash-1214` shards `47–48`) are **NVMe-streamed** (never allocated in UMA), and the **`128 GiB`/node** NVMe Spill v2 cache is NVMe-backed.
 >
@@ -22,7 +22,7 @@ Apply every guardrail on every run:
 
 1. **Read-only `doctor` first.** Start with `./scripts/spark-setup doctor --json` before proposing fixes, staging files, or launching containers.
 2. **Explicit user confirmation before any host mutation.** Present exact commands and get explicit user approval before modifying desktop/systemd targets (`multi-user.target`), network IPs/MTUs, GPU clock locks (`nvidia-smi -lgc`), SSH keys (`authorized_keys`), `RLIMIT_MEMLOCK` limits, or stopping an active inference service.
-3. **Trusted images and audited fork tags only.** Build locally from the pinned TensorFold fork tag (`./scripts/spark-setup build-engine`, pinned to `Gdetrane/TensorFold` `v1214-spark-rc2.7`) or verify a user-approved image tag/digest. Refuse untrusted third-party container images.
+3. **Trusted images and audited fork tags only.** Build locally from the pinned TensorFold fork tag (`./scripts/spark-setup build-engine`, pinned to `Gdetrane/TensorFold` `v1214-spark-rc2.8`) or verify a user-approved image tag/digest. Refuse untrusted third-party container images.
 4. **Secret hygiene.** Authenticate HuggingFace through `HF_TOKEN` or `hf auth login` and keep API keys in `API_KEY_FILE` (`$HOME/.local/state/dsv41-1214/api-key`, `chmod 600`; auto-generated on first `start` if absent and bind-mounted read-only to `/run/secrets/tensorfold-api-key`). Keep tokens and keys out of CLI arguments, `scripts/config.env`, and logs.
 5. **Model and adapter compatibility.** Keep experimental adaptive looping (`D = 1 / 2 / 3` & adaptive `40L↔52L` `@auto`) disabled unless the user explicitly opts in with the bundled native `1214` adapter (`adapters/sushi-dsv41-loop-v1`). Reject any adapter trained on the earlier `1017` DeepSeek-V4.1-Flash checkpoint revision.
 
@@ -72,7 +72,7 @@ Optional flags (only when explicitly requested by the user):
 - `--litetree-path <path>`: opt in to `LiteTree-DSpark` (optional `457.7 KiB` BF16 speculative tree rescorer at `adapters/litetree_dspark_v1.bin`; must exist at the same host path on both Sparks).
 - `--experimental-looping --loop-depth 2|3 --loop-adapter-dir <path>`: opt in to adaptive 3-depth looping (`D = 1 / 2 / 3` & adaptive `40L↔52L` `@auto`) using the bundled `adapters/sushi-dsv41-loop-v1/` (must exist at the same host path on both Sparks).
 - `--spill-gib 512`: on `4 TB` DGX Sparks, raise the 3FS-inspired chunk-slab NVMe KV spill cap from `128` to `512 GiB` for multi-day cache retention (lazy `20 KiB` day-0 disk; ONLY enable `512 GiB` when `TF_DS_SPILL_CHUNK_ENGINE=1`).
-- `--enable-carveout`: opt in to optional GB10 display-memory carveout reclaim (`TF_CUDA_CARVEOUT=1`, reclaiming `~1.75 GiB` UMA on headless hosts; not required for `v1214-spark-rc2.7`, which already leaves `18.03 / 17.06 GiB` clean idle UMA per Spark with `TF_DS_VISION_DP2=1`).
+- `--enable-carveout`: opt in to optional GB10 display-memory carveout reclaim (`TF_CUDA_CARVEOUT=1`, reclaiming `~1.75 GiB` UMA on headless hosts; not required for `v1214-spark-rc2.8`, which already leaves `18.03 / 17.06 GiB` clean idle UMA per Spark with `TF_DS_VISION_DP2=1`).
 
 **Done when:** `scripts/config.env` exists and validates cleanly.
 
@@ -121,9 +121,9 @@ Confirm both nodes hold:
 
 **Done when:** top-level `SHA256SUMS.txt` passes (`336/336`) and both Sparks have their rank artifacts staged.
 
-### Step 4: Build or verify the TensorFold `v1214-spark-rc2.7` container image
+### Step 4: Build or verify the TensorFold `v1214-spark-rc2.8` container image
 
-Preview the build command pinned to the audited TensorFold fork tag (`v1214-spark-rc2.7`):
+Preview the build command pinned to the audited TensorFold fork tag (`v1214-spark-rc2.8`):
 
 ```bash
 ./scripts/spark-setup build-engine --dry-run
@@ -135,13 +135,13 @@ Obtain user confirmation before building (compiling CUDA/Zig kernels uses signif
 ./scripts/spark-setup build-engine
 ```
 
-Build or transfer the identical image tag (`localhost/tensorfold-dsv41:v1214-spark-rc2.7`) on the Worker Spark so both ranks run the exact same binary.
+Build or transfer the identical image tag (`localhost/tensorfold-dsv41:v1214-spark-rc2.8`) on the Worker Spark so both ranks run the exact same binary.
 
 **Done when:** the identical tagged image exists on both Head and Worker Sparks.
 
 ### Step 5: Dry-run, launch, and smoke-test `/health` and `/v1/chat/completions`
 
-Inspect the exact Rank 0 and Rank 1 commands first (confirming symmetric `TF_DS_SPILL_MIN_TOKENS=4096` + `--spill-min-tokens 4096`, `API_KEY_FILE` mount, and `v1214-spark-rc2.7` env defaults including `TF_DS_SPILL_CHUNK_ENGINE=1`):
+Inspect the exact Rank 0 and Rank 1 commands first (confirming symmetric `TF_DS_SPILL_MIN_TOKENS=4096` + `--spill-min-tokens 4096`, `API_KEY_FILE` mount, and `v1214-spark-rc2.8` env defaults including `TF_DS_SPILL_CHUNK_ENGINE=1`, `TF_DS_TFQ3_FP8_GU_OPT=1`, `TF_DS_GRAMMAR_SPEC=1`, and `TF_DS_GRAMMAR_SPEC_PRUNE=1`):
 
 ```bash
 ./scripts/spark-setup start --dry-run

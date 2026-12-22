@@ -22,6 +22,8 @@ from .defaults import (
     DEFAULT_ENGINE_NCCL_TRIM,
     DEFAULT_ENGRAM_AIO_TIMEOUT_MS,
     DEFAULT_ENGRAM_ASYNC_COMM,
+    DEFAULT_GRAMMAR_SPEC,
+    DEFAULT_GRAMMAR_SPEC_PRUNE,
     DEFAULT_GRAPH_CAP,
     DEFAULT_HF_WEIGHTS_REPO,
     DEFAULT_HOST,
@@ -72,6 +74,7 @@ from .defaults import (
     DEFAULT_SUFFIX_FLAT,
     DEFAULT_TENSORFOLD_FORK_TAG,
     DEFAULT_TENSORFOLD_FORK_URL,
+    DEFAULT_TFQ3_FP8_GU_OPT,
     DEFAULT_TOK_FAST,
     DEFAULT_TOPK_FUSED_GATHER,
     DEFAULT_TOPK_RADIX_V2,
@@ -206,7 +209,7 @@ class ClusterConfig:
     engram_repo: str = DEFAULT_OFFICIAL_ENGRAM_REPO
     env_profile: str = "engine/env.direct-fp8-1214.example"
 
-    # Serving parameters (v1214-spark-rc2.6: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
+    # Serving parameters (v1214-spark-rc2.8: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     served_name: str = DEFAULT_SERVED_NAME
@@ -255,6 +258,9 @@ class ClusterConfig:
     tf_ds_spill_chunk_engine: bool = DEFAULT_SPILL_CHUNK_ENGINE
     tf_ds_spill_chunk_aio: bool = DEFAULT_SPILL_CHUNK_AIO
     tf_ds_spill_chunk_compact: bool = DEFAULT_SPILL_CHUNK_COMPACT
+    tf_ds_tfq3_fp8_gu_opt: bool = DEFAULT_TFQ3_FP8_GU_OPT
+    tf_ds_grammar_spec: bool = DEFAULT_GRAMMAR_SPEC
+    tf_ds_grammar_spec_prune: bool = DEFAULT_GRAMMAR_SPEC_PRUNE
 
     # Storage paths on rank 0 (head Spark) — zero-build live HF layout
     r0_model_dir: str = "/srv/models/dsv41-1214-dense-overlay"
@@ -471,7 +477,7 @@ class ClusterConfig:
             f"HF_WEIGHTS_REPO={_env_quote(self.hf_weights_repo)}",
             f"ENGRAM_REPO={_env_quote(self.engram_repo)}",
             "",
-            "# Serving defaults (v1214-spark-rc2.6: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill)",
+            "# Serving defaults (v1214-spark-rc2.8: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill)",
             f"HOST={_env_quote(self.host)}",
             f"PORT={_env_quote(str(self.port))}",
             f"SERVED_NAME={_env_quote(self.served_name)}",
@@ -520,6 +526,9 @@ class ClusterConfig:
             f"TF_DS_SPILL_CHUNK_ENGINE={_env_quote('1' if self.tf_ds_spill_chunk_engine else '0')}",
             f"TF_DS_SPILL_CHUNK_AIO={_env_quote('1' if self.tf_ds_spill_chunk_aio else '0')}",
             f"TF_DS_SPILL_CHUNK_COMPACT={_env_quote('1' if self.tf_ds_spill_chunk_compact else '0')}",
+            f"TF_DS_TFQ3_FP8_GU_OPT={_env_quote('1' if self.tf_ds_tfq3_fp8_gu_opt else '0')}",
+            f"TF_DS_GRAMMAR_SPEC={_env_quote('1' if self.tf_ds_grammar_spec else '0')}",
+            f"TF_DS_GRAMMAR_SPEC_PRUNE={_env_quote('1' if self.tf_ds_grammar_spec_prune else '0')}",
             "",
             "# Model artifacts on rank 0 (head Spark) — zero-build live HF layout",
             f"R0_MODEL_DIR={_env_quote(self.r0_model_dir)}",
@@ -693,6 +702,9 @@ class ClusterConfig:
             ("TF_DS_SPILL_CHUNK_ENGINE", "tf_ds_spill_chunk_engine"),
             ("TF_DS_SPILL_CHUNK_AIO", "tf_ds_spill_chunk_aio"),
             ("TF_DS_SPILL_CHUNK_COMPACT", "tf_ds_spill_chunk_compact"),
+            ("TF_DS_TFQ3_FP8_GU_OPT", "tf_ds_tfq3_fp8_gu_opt"),
+            ("TF_DS_GRAMMAR_SPEC", "tf_ds_grammar_spec"),
+            ("TF_DS_GRAMMAR_SPEC_PRUNE", "tf_ds_grammar_spec_prune"),
         ):
             if env_key in raw:
                 setattr(cfg, attr, _as_bool(raw[env_key], getattr(cfg, attr)))
