@@ -79,10 +79,10 @@ if [[ -n "$RUNTIME_OVERRIDE" ]]; then
   RT_CMD="$RT_FLAVOR"
 fi
 
-# Verified v1214-spark-rc2.6 defaults (1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
+# Verified v1214-spark-rc2.7 defaults (1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
 MODE="${MODE:-direct-fp8}"
 WEIGHT_PROFILE="${WEIGHT_PROFILE:-direct-fp8-1214-37L}"
-TENSORFOLD_FORK_TAG="${TENSORFOLD_FORK_TAG:-v1214-spark-rc2.6}"
+TENSORFOLD_FORK_TAG="${TENSORFOLD_FORK_TAG:-v1214-spark-rc2.7}"
 ENGRAM_REPO="${ENGRAM_REPO:-deepseek-ai/DeepSeek-V4.1-Flash-1214}"
 CONTEXT_TOKENS="${CONTEXT_TOKENS:-1048576}"
 KV_POOL_TOKENS="${KV_POOL_TOKENS:-1572864}"
@@ -216,7 +216,7 @@ if [[ "$MODE" != "exl3" ]]; then
   ENV_MAP["TF_DS_TFQ3_FP8_DIR"]="$TFPW_MOUNT"
 fi
 
-# Core RDMA, NCCL, and v1214-spark-rc2.6 serving pool settings
+# Core RDMA, NCCL, and v1214-spark-rc2.7 serving pool settings
 ENV_MAP["HF_HUB_OFFLINE"]="1"
 ENV_MAP["TENSORFOLD_CUDA_KERNELS"]="/kit/aot"
 ENV_MAP["NCCL_SOCKET_IFNAME"]="$SOCKET_IFNAME"

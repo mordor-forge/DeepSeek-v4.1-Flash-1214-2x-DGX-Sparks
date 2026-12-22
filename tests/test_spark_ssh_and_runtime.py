@@ -380,7 +380,7 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
             self.assertIn("TF_DS_SPILL_DIR=/spill", cmd)
             self.assertIn("TF_DS_SPILL_GIB=128", cmd)
             self.assertIn("TF_DS_SPILL_MIN_TOKENS=4096", cmd)
-            self.assertIn("TF_DS_ENGINE_ID=tensorfold@v1214-spark-rc2.6", cmd)
+            self.assertIn("TF_DS_ENGINE_ID=tensorfold@v1214-spark-rc2.7", cmd)
             self.assertIn("TF_DS_TFQ3_FP8_DIR=/tfpw", cmd)
             self.assertIn("--spill-min-tokens", cmd)
             self.assertIn("4096", cmd)
@@ -451,16 +451,16 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
                 rt,
                 containerfile=ROOT / "engine" / "Containerfile",
                 context_dir=ROOT / "engine",
-                image_tag="localhost/tensorfold-dsv41:v1214-spark-rc2.6",
+                image_tag="localhost/tensorfold-dsv41:v1214-spark-rc2.7",
                 fork_url="https://github.com/Gdetrane/TensorFold.git",
-                fork_tag="v1214-spark-rc2.6",
+                fork_tag="v1214-spark-rc2.7",
             )
             self.assertEqual(bld[:2], [flavor, "build"])
-            self.assertIn("TENSORFOLD_FORK_TAG=v1214-spark-rc2.6", bld)
+            self.assertIn("TENSORFOLD_FORK_TAG=v1214-spark-rc2.7", bld)
 
             rc = build_rank_cache_argv(
                 rt,
-                image="localhost/tensorfold-dsv41:v1214-spark-rc2.6",
+                image="localhost/tensorfold-dsv41:v1214-spark-rc2.7",
                 model_dir="/srv/models/ckpt",
                 out_dir="/srv/models/rc",
                 rank=0,
@@ -478,7 +478,7 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
         self.assertIn("9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8", text)
         self.assertIn("1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026", text)
         self.assertIn("ARG TENSORFOLD_FORK_URL=https://github.com/Gdetrane/TensorFold.git", text)
-        self.assertIn("ARG TENSORFOLD_FORK_TAG=v1214-spark-rc2.6", text)
+        self.assertIn("ARG TENSORFOLD_FORK_TAG=v1214-spark-rc2.7", text)
         self.assertIn('TF_DS_DENSE3_FATBIN="/opt/tensorfold/kernels/dsv41_dense3_v4.fatbin"', text)
         env_fp8 = (ROOT / "engine" / "env.direct-fp8-1214.example").read_text(encoding="utf-8")
         for expected_line in (

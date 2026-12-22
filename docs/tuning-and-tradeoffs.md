@@ -1,6 +1,6 @@
 # Parameter Tuning & Tradeoff Guide (`2× DGX Spark GB10`)
 
-Practical engineering guide to every major runtime knob, memory budget tradeoff, `v1214-spark-rc2.6` 3FS-inspired chunk-slab NVMe KV spill engine, `rc2.5` Blackwell `sm_121` / algorithmic / 2-GPU Vision DP2 optimizations, `rc2.4` UMA memory reclaim & agentic/AIO hardening, KV-slab and caching controls, thinking-effort scaling, and adaptive looping depth for serving `DeepSeek-V4.1-Flash-1214` (**552B MoE**, `40` base layers `L00–L39`, where `37L` = 37 Direct-FP8 MoE layers `L00–L19, L23–L39` and `L20–L22` stay in `EXL3`; `40L / 52L / 64L` = loop depths `D = 1 / 2 / 3`) on **two NVIDIA DGX Spark (`128.00 GiB` UMA each, `256 GiB` cluster total)**.
+Practical engineering guide to every major runtime knob, memory budget tradeoff, `v1214-spark-rc2.7` native full-vocabulary constrained decoding & OpenAI `logprobs`, `rc2.6` 3FS-inspired chunk-slab NVMe KV spill engine, `rc2.5` Blackwell `sm_121` / algorithmic / 2-GPU Vision DP2 optimizations, `rc2.4` UMA memory reclaim & agentic/AIO hardening, KV-slab and caching controls, thinking-effort scaling, and adaptive looping depth for serving `DeepSeek-V4.1-Flash-1214` (**552B MoE**, `40` base layers `L00–L39`, where `37L` = 37 Direct-FP8 MoE layers `L00–L19, L23–L39` and `L20–L22` stay in `EXL3`; `40L / 52L / 64L` = loop depths `D = 1 / 2 / 3`) on **two NVIDIA DGX Spark (`128.00 GiB` UMA each, `256 GiB` cluster total)**.
 
 > **Direct-FP8 (`-FP8`) naming & quantization disclosure:** The HuggingFace pack [`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`](https://huggingface.co/mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8) executes **Direct-FP8 (`E4M3`) Tensor Core compute** directly from custom quantized codebooks — **not** dense 8-bit FP8 weight storage. Resident GPU weights (`~84.5 GiB`/Spark, `~2.63 bpw` effective overall across `552B` resident parameters) pair **37 MoE layers in `2.56 bpw TFQ3` (TensorFold 3-bit-class codebook) TensorFold Packed Weights (`TFPW`)** (`75.29 GiB`/rank) with **`EXL3` dense/attention/head + `L20–L22` layers** (`~9.2 GiB`/rank active GPU memory loaded from `12.98 GiB`/rank pre-built `rank-cache/` files), excluding the **`189.1 GiB`/node** NVMe-streamed official Engram N-gram tables.
 
@@ -8,10 +8,11 @@ All defaults match `./scripts/spark-setup wizard`, `scripts/config.env.example`,
 
 ---
 
-## 1. Verified `v1214-spark-rc2.6` Production Defaults
+## 1. Verified `v1214-spark-rc2.7` Production Defaults
 
 | Parameter | Default | Env / CLI Flag | Why This Default |
 |---|---:|---|---|
+| Constrained decoding & OpenAI `logprobs` (`rc2.7`) | **Always ready (per-request opt-in, `0` unconstrained overhead)** | Request fields: `response_format` (`json_object`, `json_schema`), `guided_regex`, `guided_choice`, `allowed_token_ids`, `logit_bias`, `logprobs`, `top_logprobs` (`1..20`) | Full-vocabulary (`129,280`-token) native `LogitsProcessor` at `p50 = 0.030 ms` / `p99 = 0.371 ms` mask latency (`+0.074 ms` TPOT delta), `50/50` adversarial JSON/schema compliance (`0` dead-ends), and `24/24` exact `logprobs` (`0.0` FP64 error, `5/5` MTP parity). Optional binary weight-patch (`TF_DS_WSP_PATCH`) and bounded Rank-0 trace (`TF_DS_WSP_DUMP`) hooks default OFF (`0.0` FP32 diff across `9.7M` logits on `noop.wsp`). |
 | Container runtime | **`podman`** | `--runtime podman\|docker` | Tested rootless runtime (`--ulimit memlock=-1`, CDI GPU spec); Docker with NVIDIA Container Toolkit works as an optional alternative. |
 | Weight profile | **`direct-fp8-1214-37L`** | `WEIGHT_PROFILE` | `75.29 GiB/rank` Direct-FP8 MoE (`TFPW`) + `~9.2 GiB/rank` active EXL3 dense/`L20–L22` (`12.98 GiB/rank` pre-built `rank-cache/` on disk); best ground-truth 40-prompt PPL (`2.1371`, `−2.29%` vs pre-E-Means). |
 | Native context length | **`1,048,576` (`1M`)** | `--context 1048576` / `TF_DS_WINDOW=1048576` | Matches `1214`'s full YaRN `1M` native window (prompt + reply). Must be identical on Rank 0 (`--context`) and both ranks (`TF_DS_WINDOW`). |
@@ -56,7 +57,7 @@ Each DGX Spark has **`128.00 GiB` physical unified LPDDR5X** (`121.69 GiB` Linux
 
 | Goal | `--context` (`TF_DS_WINDOW`) | `--pool` (`TF_DS_POOL`) | `TF_DS_PROMPT_CACHE_GIB` | `TF_DS_SPILL_GIB` | Tradeoff |
 |---|---:|---:|---:|---:|---|
-| **Recommended default (`1M` native)** | `1,048,576` | `1,572,864` | `4 GiB` | `128 GiB` (`512 GiB` on 4 TB Sparks) | Full native `1M` window, `18.03 / 17.06 GiB` (Rank 0 / Rank 1) clean idle UMA (`rc2.5`/`rc2.6` w/ 2-GPU Vision DP2; `17.91 / 18.71 GiB` with 18 `rc2.5` flags OFF), `4× 290.6K` concurrent streams verified at `99.90%` cache reuse (`TF_DS_SLAB_INIT_HEADROOM=16384`). On `4 TB` Sparks, raise `TF_DS_SPILL_GIB=512` ONLY with `TF_DS_SPILL_CHUNK_ENGINE=1` (`20 KiB` day-0 disk, `988 ms` boot recovery at full `512 GiB`). |
+| **Recommended default (`1M` native)** | `1,048,576` | `1,572,864` | `4 GiB` | `128 GiB` (`512 GiB` on 4 TB Sparks) | Full native `1M` window, `18.03 / 17.06 GiB` (Rank 0 / Rank 1) clean idle UMA (`rc2.5`/`rc2.6`/`rc2.7` w/ 2-GPU Vision DP2; `17.91 / 18.71 GiB` with 18 `rc2.5` flags OFF), `4× 290.6K` concurrent streams verified at `99.90%` cache reuse (`TF_DS_SLAB_INIT_HEADROOM=16384`). On `4 TB` Sparks, raise `TF_DS_SPILL_GIB=512` ONLY with `TF_DS_SPILL_CHUNK_ENGINE=1` (`20 KiB` day-0 disk, `988 ms` boot recovery at full `512 GiB`). |
 | **Heavy multi-agent concurrency (`512K` window, `2M` pool)** | `524,288` | `2,097,152` | `8 GiB` | `128 GiB` | Extra KV capacity for `4+` simultaneous long coding sessions; halves max single-turn context from `1M → 512K`. |
 | **Desktop / GUI active (non-headless)** | `524,288` | `1,048,576` | `2 GiB` | `64 GiB` | Only if you cannot stop the desktop GUI (`~3–5 GiB` display overhead). Headless mode (`systemctl isolate multi-user.target`) is strongly recommended instead. |
 

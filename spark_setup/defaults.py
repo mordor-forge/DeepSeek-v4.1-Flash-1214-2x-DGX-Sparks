@@ -15,10 +15,10 @@ VALID_RUNTIMES = ("podman", "docker", "auto")
 DEFAULT_CDI_GPU_DEVICE = "nvidia.com/gpu=all"
 DEFAULT_PODMAN_SECURITY_OPT = "label=disable"
 
-# Pinned TensorFold fork reference (audited v1214-spark-rc2.6 release tag)
+# Pinned TensorFold fork reference (audited v1214-spark-rc2.7 release tag)
 DEFAULT_TENSORFOLD_FORK_URL = "https://github.com/Gdetrane/TensorFold.git"
-DEFAULT_TENSORFOLD_FORK_TAG = "v1214-spark-rc2.6"
-DEFAULT_IMAGE = "localhost/tensorfold-dsv41:v1214-spark-rc2.6"
+DEFAULT_TENSORFOLD_FORK_TAG = "v1214-spark-rc2.7"
+DEFAULT_IMAGE = "localhost/tensorfold-dsv41:v1214-spark-rc2.7"
 DEFAULT_CONTAINER_NAME = "tensorfold-dsv41-1214"
 
 # Verified production recipe defaults (Direct-FP8 2.56 bpw 37L + E-Means 4-bit LUT)
@@ -46,7 +46,7 @@ DENSE_OVERLAY_VISION_SHARD = "model-vision.safetensors"
 RANK0_CACHE_GLOB = "rank0of2-*.bin"
 RANK1_CACHE_GLOB = "rank1of2-*.bin"
 
-# Serving defaults (v1214-spark-rc2.6: native 1M context, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill; raise to 512 GiB on 4 TB Sparks)
+# Serving defaults (v1214-spark-rc2.7: native 1M context, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill; raise to 512 GiB on 4 TB Sparks)
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8888
 DEFAULT_SERVED_NAME = "DeepSeek-V4.1-Flash-1214"
