@@ -133,9 +133,11 @@ Obtain user confirmation before building (compiling CUDA/Zig kernels uses signif
 
 ```bash
 ./scripts/spark-setup build-engine
+# Stream the identical built image tag to Worker Spark (replace `podman` with `docker` for Docker):
+podman save localhost/tensorfold-dsv41:v1214-spark-rc2.9 | ssh user@198.51.100.11 podman load
 ```
 
-Build or transfer the identical image tag (`localhost/tensorfold-dsv41:v1214-spark-rc2.9`) on the Worker Spark so both ranks run the exact same binary.
+Verify the identical image tag (`localhost/tensorfold-dsv41:v1214-spark-rc2.9`) is present on both Head and Worker Sparks so both ranks run the exact same binary.
 
 **Done when:** the identical tagged image exists on both Head and Worker Sparks.
 
