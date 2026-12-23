@@ -1,0 +1,5 @@
+{
+  "schema_version": "1.0",
+  "release_id": "v1214-spark-rc2.9",
+  "manifest": "certified-v1214-spark-rc2.9.json"
+}

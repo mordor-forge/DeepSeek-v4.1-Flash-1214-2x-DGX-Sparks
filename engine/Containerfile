@@ -6,7 +6,7 @@
 #   - /opt/tensorfold/bin/tf-dsv41-lanes            (rank 1 TP=2 follower)
 #   - /opt/tensorfold/bin/tf-dsv41-rank-cache       (offline CPU rank-cache builder, mixed-pack BF16)
 #   - /opt/tensorfold/bin/tf-dsv41-tfq3-check       (Direct-FP8 / TFQ3 seam verifier)
-#   - /opt/tensorfold/kernels/dsv41_*.fatbin        (all 12 audited sm_121 runtime fatbins)
+#   - /opt/tensorfold/kernels/dsv41_*.fatbin        (all 12 audited sm_121 runtime fatbins; 11 mapped via TF_DS_*_FATBIN env)
 #   - /opt/tensorfold/tools/inputs/{make_token_map.py,make_rope.py,make_bias_vl.py}
 #
 # Build via CLI (Podman default, Docker optional):
@@ -130,8 +130,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /opt/tensorfold /opt/tensorfold
 
-# Bake default paths for all binaries and all 12 audited sm_121 external runtime fatbins
-# (overridable at runtime via -e)
+# Bake default paths for all binaries and 11 TF_DS_*_FATBIN env defaults
+# (all 12 audited sm_121 fatbins are built into /opt/tensorfold/kernels;
+# TF_DS_DENSE3_FATBIN selects dsv41_dense3_v4.fatbin bundling v3+v4 decode,
+# while dsv41_dense3.fatbin stays on disk for TF_DS_DENSE_V4=0 fallback; overridable via -e)
 ENV PATH="/opt/tensorfold/native/bin:/opt/tensorfold/bin:${PATH}" \
     TF_DS_TFQ3_FATBIN="/opt/tensorfold/kernels/dsv41_tfq3.fatbin" \
     TF_DS_TFQ3_JOIN_FATBIN="/opt/tensorfold/kernels/dsv41_tfq3_join.fatbin" \

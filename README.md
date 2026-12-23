@@ -9,125 +9,141 @@
 > [!TIP]
 > **Live on HuggingFace (Zero Offline Rank-Cache Build):** Pre-quantized weights (`338` files, `178.28 GiB`) — including pre-built TP2 `rank-cache/` files, `dense-overlay/` (`model-vision.safetensors` + tokenizer/config), `tfpw/` (TensorFold Packed Weights) Direct-FP8 shards, `kit/`, `tables/`, and optional `adapters/` (`LiteTree-DSpark` + `sushi-dsv41-loop-v1`) — are live at [`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`](https://huggingface.co/mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8). Download, verify `SHA256SUMS.txt` (`336/336` hashed payload files, excluding `manifest.json` and `SHA256SUMS.txt`), fetch external official Engram shards `47–48`, build [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold/releases/tag/v1214-spark-rc2.9) **`v1214-spark-rc2.9`** from source, and serve — **no offline rank-cache build required**.
 
-High-throughput serving recipe and interactive setup CLI (`doctor` / `wizard`) for [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) (**552B MoE**, asymmetric Causal Encoder-Decoder: `8B` active prefill / `16B` active decode, plus `189.1 GiB`/node NVMe-streamed external Engram lookup tables) on **two NVIDIA DGX Spark (GB10, `sm_121`, `128.00 GiB` Unified Memory Architecture [UMA] each, `256 GiB` cluster total)** over 200 GbE RoCEv2 (single- or dual-rail; all benchmarks use dual-rail).
+High-throughput serving recipe, versioned certified environment manifest (`manifests/certified-v1214-spark-rc2.9.json`), and turnkey setup CLI (`doctor` / `plan` / `wizard` / `download-plan` / `fetch` / `build-engine` / `start` / `stop` / `status`) for [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) (**552B MoE**, asymmetric Causal Encoder-Decoder: `8B` active prefill / `16B` active decode, plus `189.1 GiB`/node NVMe-streamed external Engram lookup tables) on **two NVIDIA DGX Spark (GB10, `sm_121`, `128.00 GiB` Unified Memory Architecture [UMA] each, `256 GiB` cluster total)** over 200 GbE RoCEv2 (single- or dual-rail; all benchmarks use dual-rail).
 
-> **Upfront `-FP8` naming disclosure:** The HuggingFace repository [`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`](https://huggingface.co/mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8) is named `-FP8` because Blackwell (`sm_121`) Tensor Cores execute **Direct-FP8 (`E4M3`) compute** directly from custom quantized codebooks — it is **not** dense 8-bit FP8 weight storage (dense 8-bit FP8 requires `~514 GiB` for the 552B MoE/dense parameters alone, or `~703 GiB` including Engram, exceeding `256 GiB` cluster UMA). Active resident GPU weights (`~84.5 GiB`/Spark, `~2.63 bpw` effective overall) pair **37 MoE layers in `2.56 bpw TFQ3` (TensorFold 3-bit-class quantized codebook) Direct-FP8 + Meta FAIR E-Means** (`75.29 GiB`/Spark) with **`EXL3` dense/attention/head + `L20–L22` layers** (`~9.2 GiB`/Spark active resident GPU footprint loaded from `12.98 GiB`/Spark pre-built on-disk `rank-cache/` files, which also store container headers, index tables, alignment padding, and auxiliary/Multi-Token Prediction [MTP] metadata).
+> **Upfront `-FP8` naming disclosure:** The HuggingFace repository [`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`](https://huggingface.co/mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8) is named `-FP8` because Blackwell (`sm_121`) Tensor Cores execute **Direct-FP8 (`E4M3`) compute** directly from custom quantized codebooks — it is **not** dense 8-bit FP8 weight storage (dense 8-bit FP8 requires `~514.1 GiB` for the `552B` MoE/dense parameters alone, or `~703.2 GiB` including the `189.12 GiB` external Engram tables, exceeding `256 GiB` cluster UMA). Cluster-wide active resident GPU weights total **`~169.0 GiB` across both Tensor Parallel 2 (TP2) ranks (`2 × ~84.5 GiB`/Spark)** covering **`~552B` cluster-wide resident parameters (`~276B`/Spark) = `~2.63 bpw` effective overall** (`169.0 × 2^30 × 8 / 552×10^9 = 2.630 bpw`): **37 Direct-FP8 MoE layers in `2.566 bpw` (`~2.56 bpw`) `TFQ3` (TensorFold 3-bit-class quantized codebook) + Meta FAIR E-Means** (`150.59 GiB` cluster / `75.29 GiB`/Spark across `504.12B` MoE parameters: `150.59 × 2^30 × 8 / 504.12×10^9 = 2.566 bpw`) paired with **`EXL3` dense/attention/head + `L20–L22` layers** (`~18.4 GiB` cluster / `~9.2 GiB`/Spark active resident GPU footprint loaded from `12.98 GiB`/Spark pre-built on-disk `rank-cache/` files, which also store container headers, index tables, alignment padding, and auxiliary/Multi-Token Prediction [MTP] metadata). Official `189.12 GiB`/node Engram N-gram lookup tables stay external on local NVMe.
 
-- **`v1214-spark-rc2.9` Production Hardening (Default-OFF in Compiled Binary, Enabled by Default Here):** Bounded `128 KiB` DeepSeek Markup Language (DSML) stream hold fail-open (`TF_SERVER_DSML_HOLD_MAX_BYTES=131072`), route-safe `15 s` OpenAI empty-delta JSON Server-Sent Events (SSE) keepalives (`TF_SERVER_SSE_DATA_KEEPALIVE_S=15`), and a zero-allocation token-cycle repetition circuit breaker (`TF_DS_REP_GUARD=1`: `0` false positives across `1,463,456` archived tokens, `5/5` live catches in `1.84–4.29 s`, mandatory constrained-grammar bypass) — plus verified `0.0` logprob drift across `240K`-context prefill-cache and chunk-slab NVMe disk restores (isolated under test-only `TF_DS_DECODE_CACHE_COMMIT=0`; shipping recipe default remains `=1`; zero CUDA/kernel edits, `100%` bit-exact `T = 0` parity; full audit in Section 0).
+- **`v1214-spark-rc2.9` Production Hardening (Default-OFF in Compiled Binary, Enabled by Default Here):** Bounded `128 KiB` DeepSeek Markup Language (DSML) stream hold fail-open (`TF_SERVER_DSML_HOLD_MAX_BYTES=131072`), route-safe `15 s` OpenAI empty-delta JSON Server-Sent Events (SSE) keepalives (`TF_SERVER_SSE_DATA_KEEPALIVE_S=15`), and a zero-allocation token-cycle repetition circuit breaker (`TF_DS_REP_GUARD=1`, tunable via `TF_DS_REP_GUARD_MIN_TOKENS=192` / `TF_DS_REP_GUARD_MIN_REPS=8`: `0` false positives across `1,463,456` archived tokens, `5/5` live catches in `1.84–4.29 s`, mandatory bypass on both grammar constraints and logit controls) — plus verified `0.0` logprob drift across `240K`-context prefill-cache and chunk-slab NVMe disk restores (isolated under test-only `TF_DS_DECODE_CACHE_COMMIT=0`; shipping recipe default remains `=1`; zero CUDA/kernel edits, `100%` bit-exact `T = 0` parity; full audit in Section 0).
 - **Grammar-Aware MTP & 80-Register Direct-FP8 MoE (`rc2.8`):** Native full-vocabulary (`129,280`-token) constrained decoding (`json_object`, `json_schema`, `guided_regex`, `guided_choice`, `allowed_token_ids`, `logit_bias`, and TensorFold's custom `soareverix` weighted-choice prior object) and exact FP64 OpenAI `logprobs`, accelerated by rollbackable grammar-aware MTP speculation (**`2.65×`** `json_object` `bs=1` `45.71 → 120.95 tok/s` / **`1.83×`** `bs=4` `109.92 → 201.49 agg tok/s`, **`2.16×`** `json_schema` `bs=1`, **`2.48×`** `guided_regex` `bs=1`; **`50/50`** adversarial JSON/schema suite bit-exact, `1.82×` faster wall time) plus 80-register Direct-FP8 MoE gate/up kernels (`33.3% → 50.0%` GB10 occupancy, `18/18` paired A/B wins; Section 0a).
-- **Cold Prefill, 2-GPU Vision Data Parallelism (`DP2`) & 3FS-Inspired Chunk-Slab Spill (`rc2.5`–`rc2.6`):** **`3,734–3,765 tok/s`** natural-corpus cold prefill (`32K–128K`; `1.70×` vs `EXL3 2.9 bpw` in matched `46.5K` ablation, saving **`22.8 GiB`** cluster RAM), **`17× 1080p` cold vision Time To First Token (TTFT) `23.5 → 14.3 s` (`−39.3%`)** via exact FP32 2-GPU Vision DP2 (`1.5 s` warm prefix-cache replay), and a pre-allocated chunk-slab NVMe KV spill engine with ARMv9 hardware CRC32X + Podman-seccomp-safe raw Linux kernel AIO (**`14.4×`** faster boot recovery, `3.10×` faster write commits, `20 KiB` day-0 disk, safe `512 GiB` cap on `4 TB` Sparks).
+- **Cold Prefill, 2-GPU Vision Data Parallelism (`DP2`) & 3FS-Inspired Chunk-Slab Spill (`rc2.5`–`rc2.6`):** **`3,734–3,765 tok/s`** natural-corpus cold prefill (`32K–128K`; `1.70×` vs `EXL3 2.9 bpw` in matched `46.5K` ablation, saving **`22.8 GiB`** cluster RAM), **`17× 1080p` cold vision Time To First Token (TTFT) `23.5 → 14.3 s` (`−39.3%`)** via exact FP32 2-GPU Vision DP2 (`1.5 s` warm prefix-cache replay), and a lazily grown fixed-stride chunk-slab NVMe KV spill engine with ARMv9 hardware CRC32X + Podman-seccomp-safe raw Linux kernel AIO (**`14.4×`** faster boot recovery, `3.10×` faster write commits, `20 KiB` day-0 disk, safe `512 GiB` cap on `4 TB` Sparks).
 - **Exact `128.00 GiB` UMA Closure & Disk Provisioning:** **`18.03 / 17.06 GiB`** (Rank 0 / Rank 1) clean idle `MemAvailable` with 2-GPU Vision DP2 active (`6.31` HW + `94.46` shared non-ViT CUDA + `1.65` 32-layer Vision Transformer [ViT] on both ranks + `7.55 / 8.52` OS/host [incl. `244 MiB` trimmed NCCL shmem] + `18.03 / 17.06` idle = `128.00 GiB` exact), maintaining **`11.51 / 11.00 GiB`** worst-case in the 17-suite `rc2.5` stress battery and **`10.21 / 10.13 GiB`** post-soak steady-state `MemAvailable` after the `73.2 min` `rc2.9` 4-agent soak (`10.31 GiB` observed on Rank 0 mid-soak at `431.7K` ctx; `>2.0×` the `5.0 GiB` safety floor); **`~407.1 GiB`/node** steady-state physical NVMe (`~814.2 GiB` cluster-wide, incl. `189.12 GiB` external Engram + `128.00 GiB` spill cap).
-- **Zero MoE Pruning, Adaptive Looping & Turnkey CLI:** Lossless MoE routing (`router top_p = 1.0`), `batch=1 == batch=4` greedy parity, opt-in native `1214` 3-depth recurrence (`D = 1 / 2 / 3` & `@auto`), shell-agnostic `spark-setup` CLI (`doctor` / `wizard`, Podman default, Docker optional), and an Agent Install Skill (`skills/deploy-2x-spark/SKILL.md`).
+- **Zero MoE Pruning, Adaptive Looping & Turnkey CLI:** Lossless MoE routing (`router top_p = 1.0`), `batch=1 == batch=4` greedy parity, opt-in native `1214` 3-depth recurrence (`D = 1 / 2 / 3` & `@auto`), shell-agnostic `spark-setup` CLI (`doctor` with certified-baseline drift reporting, read-only `plan --json`, `wizard`, `download-plan`/`fetch`, turnkey Head→Worker `build-engine`, rollback-safe `start`, `stop`, and `status`; Podman default, Docker optional), and an Agent Install Skill (`skills/deploy-2x-spark/SKILL.md`).
 
 ---
 
 ## Quickstart (`2× DGX Spark`)
 
-### Option A — Interactive CLI & `doctor` Preflight (Recommended)
+### Option A — Interactive CLI, Certified-Baseline `doctor` & `plan` (Recommended)
 
-Prerequisite: passwordless SSH from Head Spark (Rank 0) to Worker Spark (Rank 1). Clone this repo on **Head Spark (Rank 0) only** — `spark-setup` manages Worker Spark (Rank 1) purely over SSH.
+Prerequisite: passwordless SSH from Head Spark (Rank 0) to Worker Spark (Rank 1). Clone this repo on **Head Spark (Rank 0) only** — `spark-setup` manages Worker Spark (Rank 1) purely over SSH using shell-agnostic POSIX `/bin/sh` scripts (`bash`, `zsh`, and `fish` safe).
 
-> **Stock DGX OS (Docker) vs Rootless Podman:** Rootless Podman + NVIDIA Container Device Interface (CDI) is our primary tested default. Stock DGX OS ships with Docker — choose Docker in `wizard` (or pass `./scripts/spark-setup wizard --runtime docker`), which persists into `scripts/config.env` for `build-engine`, `start`, and `stop` (ensure your user is in the `docker` group on both Sparks so `docker` runs without `sudo`).
-
-```bash
-# 0. Clone the recipe on Head Spark (Rank 0)
-git clone https://github.com/mordor-forge/DeepSeek-v4.1-Flash-1214-2x-DGX-Sparks.git
-cd DeepSeek-v4.1-Flash-1214-2x-DGX-Sparks
-
-# 1. Read-only 2-node preflight (--worker takes Worker Spark's SSH target; RFC 5737 example IP shown)
-./scripts/spark-setup doctor --worker user@198.51.100.11
-
-# 2. Interactive setup wizard (writes scripts/config.env from scripts/config.env.example defaults; choose Podman or Docker)
-./scripts/spark-setup wizard
-
-# 3. Print (then run) the download, top-level SHA256SUMS.txt verification, and Rank-1 sync commands
-#    for the live HF weight pack + official Engram shards 47-48 (no offline rank-cache build required)
-./scripts/spark-setup download-plan
-
-# 4. Build reproducible TensorFold container on Head Spark (~5-10 min), then stream the identical image to Worker Spark
-./scripts/spark-setup build-engine
-podman save localhost/tensorfold-dsv41:v1214-spark-rc2.9 | ssh user@198.51.100.11 podman load
-# (Docker users: replace `podman` with `docker` on both sides; both runtimes build the explicit `localhost/tensorfold-dsv41:v1214-spark-rc2.9` tag)
-
-# 5. Launch and check status (stop later via ./scripts/spark-setup stop)
-./scripts/spark-setup start
-./scripts/spark-setup status
-# ./scripts/spark-setup stop
-```
-
-> **TensorFold Engine Pin & Optional Adapters:** `./scripts/spark-setup build-engine` compiles our Spark-tuned fork [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold) tag **`v1214-spark-rc2.9`** inside the container from open Zig `0.17.0` and CUDA `.cu` sources (`tools/dsv41-zig/build_spark_kernels.sh`), verifying `0` stack / `0` register spills across all 12 external `sm_121` CUDA fatbins (including the 68-entry `dsv41_tfq3.fatbin` with 80-register Direct-FP8 gate/up kernels and `dsv41_dense3_v4.fatbin` banded decode projection kernels) at build time.
+> **Stock DGX OS (Docker) vs Rootless Podman:** Rootless Podman (`4.9.3` certified) + NVIDIA Container Device Interface (CDI; note Podman `4.9.x` requires a `cdiVersion <= 0.6.0` CDI spec on disk or Podman `>= 5.0`) is our primary tested default. Stock DGX OS ships with Docker — choose Docker in `wizard` (or pass `./scripts/spark-setup wizard --runtime docker`), which persists into `scripts/config.env` for `build-engine`, `start`, and `stop` (ensure your user is in the `docker` group on both Sparks so `docker` runs without `sudo`).
 >
-> Default `./scripts/spark-setup start` loads the verified `v1214-spark-rc2.9` profile from `engine/env.direct-fp8-1214.example` and applies your overrides from `scripts/config.env` (do not edit the tracked `.example` file directly). Out of the box, it enables all certified `rc2.4`–`rc2.9` runtime guards, grammar-aware MTP speculation, 80-register MoE gate/up kernels, 3FS-inspired chunk-slab NVMe KV spill, 2-GPU Vision DP2, Blackwell `sm_121` Programmatic Dependent Launch (PDL) & persisting-L2 kernels, UMA reclaim, **Keyed Gumbel Hedge**, the **INT8 Tensor-Core Markov Head**, and Marginal Value Theory (MVT) tree speculation at `40L` depth (`D = 1`) — even without optional HF `adapters/` (see [Sane Defaults & Parameter Tradeoffs](#sane-defaults--parameter-tradeoffs-v1214-spark-rc29) below for every individual flag and bit-exact `=0` fallback). On `4 TB` DGX Sparks, set `NVME_SPILL_GIB="512"` in `scripts/config.env` for multi-day KV retention (lazy `20 KiB` day-0 disk; keep `128 GiB` on `1 TB` Sparks or if disabling `TF_DS_SPILL_CHUNK_ENGINE=0`).
+> **Storage directory permission:** The default model root `/srv/models` must exist and be writable by your user on **both** Sparks (`sudo mkdir -p /srv/models` and `sudo chown` to your user), or select a user-writable `--model-root` during `wizard`. All `sh` code blocks below are comment-free and run verbatim in interactive `bash`, `zsh`, and `fish`.
+
+1. **Clone the recipe on Head Spark (Rank 0):**
+   ```sh
+   git clone https://github.com/mordor-forge/DeepSeek-v4.1-Flash-1214-2x-DGX-Sparks.git
+   cd DeepSeek-v4.1-Flash-1214-2x-DGX-Sparks
+   ```
+
+2. **Run read-only 2-node preflight & certified-baseline drift check** (replace `user@198.51.100.11` with Worker Spark's SSH target; RFC 5737 example IP shown):
+   ```sh
+   ./scripts/spark-setup doctor --worker user@198.51.100.11
+   ```
+
+3. **Run the setup wizard and inspect the full read-only deployment plan** (writes `scripts/config.env` with recommended defaults & tradeoff notes; pass `plan --json` for machine-readable output):
+   ```sh
+   ./scripts/spark-setup wizard
+   ./scripts/spark-setup plan
+   ```
+
+4. **Stage and verify both the `338`-file HF weight pack (`178.28 GiB`) AND the `189.12 GiB` official Engram shards (`47–48`) onto Head and Worker** (preview first with `--dry-run`; `--sync-worker` downloads both repos, verifies `SHA256SUMS.txt` `336/336`, wires Head Rank-0 symlinks, prepares Worker directories, and runs `rsync -aHL` + `--checksum` verification to Worker; alternatively run `./scripts/spark-setup download-plan` to print commands without executing):
+   ```sh
+   ./scripts/spark-setup fetch --dry-run --sync-worker
+   ./scripts/spark-setup fetch --sync-worker
+   ```
+
+5. **Build the reproducible TensorFold container on Head (~5–10 min) AND automatically stream the identical image to Worker over SSH** (preview with `--dry-run`; pass `--local-only` to build Head only, or `--push-only` to stream an already-built Head image):
+   ```sh
+   ./scripts/spark-setup build-engine
+   ```
+
+6. **Launch and verify 2-node container + `/health` status** (`start` preflights image presence on both Sparks and rolls back automatically on failure; tear down later via `./scripts/spark-setup stop`):
+   ```sh
+   ./scripts/spark-setup start
+   ./scripts/spark-setup status
+   ```
+
+> **Certified Environment & Release Manifest (`manifests/certified-v1214-spark-rc2.9.json`):** `manifests/latest.json` points to the strictly non-sensitive single source of truth for the release spec (`Gdetrane/TensorFold` `v1214-spark-rc2.9` commit `a4eb8a21a75fe58af2036e6d9a7822417cd2e003`, 12 audited `sm_121` fatbins, `338`-file / `336`-hashed HF pack, Engram shards `47–48`, serving defaults & tradeoff metadata) and the live-verified `2× DGX Spark` reference environment (`Ubuntu 24.04.5 LTS`, `DGX OS 7.6.0`, kernel `7.0.0-1025-nvidia`, NVIDIA driver `580.178.04`, CUDA `13.0`, rootless Podman `4.9.3` + NVIDIA Container Toolkit `1.20.1`, dual-rail 200 GbE RoCEv2 `MTU 4200` `GID 3`, headless `multi-user.target`, `2200 MHz` GPU clock cap, Python `3.12.3`). `spark-setup doctor` separates hard blockers (`FAIL`) from non-blocking baseline drift (`INFO`/`WARN`, emitted cleanly in both human output and `doctor --json` under `certified_baseline` and `drift`), including headless / GUI remediation (`sudo systemctl set-default multi-user.target && sudo systemctl isolate multi-user.target` over SSH/TTY), optional GB10 display-memory carveout reclaim (`~1.75 GiB` extra UMA on headless hosts; enabled via `./scripts/spark-setup wizard --enable-carveout`, previewed read-only via `plan --enable-carveout`, and checked via `doctor --require-carveout`, no reboot required), Podman `4.9.x` CDI `<= 0.6.0` compatibility, and pre-build image checks on both Sparks.
 >
-> To also enable the optional **`LiteTree-DSpark`** tree rescorer (`adapters/litetree_dspark_v1.bin` in the HF pack; `457.7 KiB`, `+3.2%` geomean / up to `+12.4%` decode speedup at `T > 0`), place `litetree_dspark_v1.bin` at the **same host path on both Sparks (Rank 0 and Rank 1)** and set one line in `scripts/config.env` before `start` (both `spark-setup start` and `scripts/start_1214.sh` bind-mount it read-only into both containers):
+> **TensorFold Engine Pin & Optional Adapters:** `./scripts/spark-setup build-engine` compiles [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold) tag **`v1214-spark-rc2.9`** inside the container from open Zig `0.17.0` and CUDA `.cu` sources (`tools/dsv41-zig/build_spark_kernels.sh`), verifying `0` stack / `0` register spills across all **12** audited external `sm_121` CUDA fatbins (`engine/Containerfile` maps **11** `TF_DS_*_FATBIN` defaults because `TF_DS_DENSE3_FATBIN` selects `dsv41_dense3_v4.fatbin` [bundling v3+v4 decode] while `dsv41_dense3.fatbin` remains compiled and audited on disk for `TF_DS_DENSE_V4=0` fallback; `dsv41_tfq3.fatbin` holds all 68 Direct-FP8 entries including the 80-register gate/up kernels). When a Worker is configured, `build-engine` automatically streams the built image from Head to Worker (`podman save ... | ssh ... podman load`, or `docker` equivalent); `start` verifies the image exists on both Sparks before launching and rolls back launched ranks with container logs if Rank 0 fails, `/health` times out, or `SIGINT`/`SIGTERM` arrives.
 >
-> ```bash
+> Default `./scripts/spark-setup start` (and `./scripts/start_1214.sh`) requires a readable `ENV_PROFILE` (`engine/env.direct-fp8-1214.example`, failing fast if missing/unreadable — do not edit the tracked `.example` file directly) and layers your overrides from `scripts/config.env` on top, including any additional `TF_*`, `NCCL_*`, or `MALLOC_*` keys (for example `TF_DS_DENSE_V3="0"` to disable dense EXL3 v3 decode, `TF_DS_R66_HEDGE="0"` to disable Keyed Gumbel Hedge drafting, `TF_DS_MARKOV_Q8="0"` to disable the INT8 Markov draft head, `TF_DS_TREE_SPEC="0"` to disable MVT tree speculation, or `TF_DS_ROUND_MS="..."` to override the per-batch-size decode latency curve in ms used by MVT tree budgeting). Out of the box, it enables all certified `rc2.4`–`rc2.9` runtime guards, grammar-aware MTP speculation, 80-register MoE gate/up kernels, 3FS-inspired chunk-slab NVMe KV spill, 2-GPU Vision DP2, Blackwell `sm_121` Programmatic Dependent Launch (PDL) & persisting-L2 kernels, UMA reclaim, **Keyed Gumbel Hedge**, the **INT8 Tensor-Core Markov Head**, and Marginal Value Theory (MVT) tree speculation at `40L` depth (`D = 1`) — even without optional HF `adapters/` (see [Sane Defaults & Parameter Tradeoffs](#sane-defaults--parameter-tradeoffs-v1214-spark-rc29) below for every individual flag and bit-exact `=0` fallback). On `4 TB` DGX Sparks, set `NVME_SPILL_GIB="512"` and `SPILL_MIN_FREE_GIB="100"` in `scripts/config.env` (or pass `./scripts/spark-setup wizard --spill-gib 512 --spill-min-free-gib 100` / `./scripts/spark-setup start --spill-gib 512 --spill-min-free-gib 100`) for multi-day KV retention (lazy `20 KiB` day-0 disk; `NVME_SPILL_GIB > 128` requires `TF_DS_SPILL_CHUNK_ENGINE=1` and is rejected otherwise; setting `NVME_SPILL_GIB="0"` cleanly disables NVMe spill and removes all spill mounts and residual spill env vars).
+>
+> To also enable the optional **`LiteTree-DSpark`** tree rescorer (`adapters/litetree_dspark_v1.bin` in the HF pack; `457.7 KiB`, `+3.2%` geomean / up to `+12.4%` decode speedup at `T > 0`), set one line in `scripts/config.env` before `fetch --sync-worker` / `start` (or pass `--litetree-path` to `wizard`; `fetch --sync-worker` automatically `rsync`s configured optional adapters to the **same host path on both Sparks**, and leaves optional post-sync pruning of Head's `88.28 GiB` Rank-1-only files to the operator; both `spark-setup start` and `scripts/start_1214.sh` bind-mount the adapter read-only into both containers):
+>
+> ```ini
 > LITETREE_PATH="/srv/models/dsv41-1214-hf-pack/adapters/litetree_dspark_v1.bin"
 > ```
 
 ### Smoke-Test the Running Server
 
-Once `./scripts/spark-setup start` reports healthy on port `8888` (defaults to `HOST=127.0.0.1` in `scripts/config.env.example`; keep behind your private LAN/VPN if binding `0.0.0.0`), query the OpenAI-compatible API directly. `reasoning_effort` supports `"none"` (thinking OFF), `"low"`, `"high"`, and `"max"`:
+Once `./scripts/spark-setup start` reports healthy on port `8888` (defaults to `HOST=127.0.0.1` in `scripts/config.env.example`; keep behind your private LAN/VPN if binding `0.0.0.0`), query the OpenAI-compatible API. Because this recipe always mounts a `0600` `API_KEY_FILE` (`$HOME/.local/state/dsv41-1214/api-key`, auto-generated on first `start`), **all `/v1/*`, `/tokenize`, and `/metrics` routes require `Authorization: Bearer <KEY>`** (or `x-api-key: <KEY>` for `/v1/messages`; `HTTP 401` otherwise), while `GET /health` remains unauthenticated (`{"status":"ok"}`). `reasoning_effort` supports `"none"` (thinking OFF), `"low"`, `"high"`, and `"max"`.
 
-```bash
-# Unconstrained chat completion
-curl -s http://localhost:8888/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "DeepSeek-V4.1-Flash-1214",
-    "messages": [{"role": "user", "content": "Write a lock-free ring buffer in C23."}],
-    "reasoning_effort": "low",
-    "temperature": 0.7,
-    "max_tokens": 2048
-  }'
+The snippets below pass the bearer header to `curl` over stdin (`curl -K -`, keeping the key out of process `argv`) and run verbatim in interactive `bash`, `zsh`, and `fish`:
 
-# Structured JSON Schema + OpenAI logprobs (accelerated by rc2.8 grammar-aware MTP)
-curl -s http://localhost:8888/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{
-    "model": "DeepSeek-V4.1-Flash-1214",
-    "messages": [{"role": "user", "content": "Return the capital and ISO-2 code of Czechia."}],
-    "reasoning_effort": "none",
-    "response_format": {
-      "type": "json_schema",
-      "json_schema": {
-        "name": "country_info",
-        "strict": true,
-        "schema": {
-          "type": "object",
-          "properties": {"capital": {"type": "string"}, "iso2": {"type": "string"}},
-          "required": ["capital", "iso2"],
-          "additionalProperties": false
-        }
-      }
-    },
-    "logprobs": true,
-    "top_logprobs": 5,
-    "temperature": 0,
-    "max_tokens": 256
-  }'
-```
+1. Health check (unauthenticated):
+   ```sh
+   curl -sf http://127.0.0.1:8888/health
+   ```
+
+2. Unconstrained chat completion (reads bearer key from `API_KEY_FILE`):
+   ```sh
+   sh -c 'KEY="$(cat "${API_KEY_FILE:-$HOME/.local/state/dsv41-1214/api-key}")"; printf "header = \"Authorization: Bearer %s\"\n" "$KEY" | curl -sf -K - http://127.0.0.1:8888/v1/chat/completions -H "Content-Type: application/json" -d "$1"' sh '{
+     "model": "DeepSeek-V4.1-Flash-1214",
+     "messages": [{"role": "user", "content": "Write a lock-free ring buffer in C23."}],
+     "reasoning_effort": "low",
+     "temperature": 0.7,
+     "max_tokens": 2048
+   }'
+   ```
+
+3. Structured JSON Schema + OpenAI `logprobs` (accelerated by `rc2.8` grammar-aware MTP):
+   ```sh
+   sh -c 'KEY="$(cat "${API_KEY_FILE:-$HOME/.local/state/dsv41-1214/api-key}")"; printf "header = \"Authorization: Bearer %s\"\n" "$KEY" | curl -sf -K - http://127.0.0.1:8888/v1/chat/completions -H "Content-Type: application/json" -d "$1"' sh '{
+     "model": "DeepSeek-V4.1-Flash-1214",
+     "messages": [{"role": "user", "content": "Return the capital and ISO-2 code of Czechia."}],
+     "reasoning_effort": "none",
+     "response_format": {
+       "type": "json_schema",
+       "json_schema": {
+         "name": "country_info",
+         "strict": true,
+         "schema": {
+           "type": "object",
+           "properties": {"capital": {"type": "string"}, "iso2": {"type": "string"}},
+           "required": ["capital", "iso2"],
+           "additionalProperties": false
+         }
+       }
+     },
+     "logprobs": true,
+     "top_logprobs": 5,
+     "temperature": 0,
+     "max_tokens": 256
+   }'
+   ```
 
 *(For opt-in adaptive `@auto` or per-request `"loop_depth": 2` / `3` recurrence, see [Adaptive Looping (`D = 1 / 2 / 3` & `@auto`)](#adaptive-looping-d--1--2--3--auto) below.)*
 
 ### Option B — Agent Install Skill (`Claude Code` / `Codex` / Agent-Skills-Compatible Agents)
 
-From the cloned repo root, install [`skills/deploy-2x-spark/SKILL.md`](skills/deploy-2x-spark/SKILL.md) so your coding agent runs read-only `doctor` diagnostics first and prompts for explicit confirmation before mutating host settings:
+From the cloned repo root, install [`skills/deploy-2x-spark/SKILL.md`](skills/deploy-2x-spark/SKILL.md) so your coding agent runs read-only `doctor` and `plan` diagnostics first and prompts for explicit confirmation before mutating host settings (works verbatim in `bash`, `zsh`, and `fish`; replace `~/.agents/skills/` with `~/.claude/skills/` for Claude Code):
 
-```bash
-SKILL_DIR=~/.agents/skills/deploy-2x-spark   # or ~/.claude/skills/deploy-2x-spark for Claude Code
-mkdir -p "$SKILL_DIR"
-cp skills/deploy-2x-spark/SKILL.md "$SKILL_DIR/SKILL.md"
+```sh
+mkdir -p ~/.agents/skills/deploy-2x-spark
+cp skills/deploy-2x-spark/SKILL.md ~/.agents/skills/deploy-2x-spark/SKILL.md
 ```
 
 Then paste this prompt into your agent:
 
 ```text
 Use the deploy-2x-spark skill (skills/deploy-2x-spark/SKILL.md) in this repo to run
-`./scripts/spark-setup doctor --json` first (read-only), explain any warnings or
-remediations, and then walk me through `./scripts/spark-setup wizard`, `download-plan`,
-`build-engine`, and `start` on my two DGX Sparks. Ask before changing any host clocks,
-GUI services, SSH keys, or network settings.
+`./scripts/spark-setup doctor --json` and `./scripts/spark-setup plan --json` first (read-only),
+explain any blockers or certified-baseline drift, and then walk me through
+`./scripts/spark-setup wizard`, `download-plan`/`fetch`, `build-engine`, and `start` on my two
+DGX Sparks. Ask before changing any host clocks, GUI services, SSH keys, or network settings.
 ```
 
 ---
@@ -174,7 +190,7 @@ Drop-in engine release on top of `v1214-spark-rc2.6` (**zero changes** to CUDA c
 
 | Verification Gate (`v1214-spark-rc2.7`) | Baseline (`v1214-spark-rc2.6` / Unconstrained) | **`v1214-spark-rc2.7` Live Verified** | Verified Delta & Honest Notes |
 |---|---:|---:|---|
-| **Unconstrained Parity (`TF_DS_WSP_*` unset & zero-delta `noop.wsp`)** | `v1214-spark-rc2.6` (`5` `bs=1` `draft=true` probes [`40–160` tok, `n=1`]: `4` greedy `T=0` [`96`-tok code `118.8`, `160`-tok math-think `105.1`, `40`-tok prose `66.6`, `96`-tok general `55.6`] + `1` seeded `T=1.0` [`96`-tok `58.2 tok/s`] + `75` single-step full-vocab prompts) | **`rc2.7` (`TF_DS_WSP_*` unset) vs `rc2.6`:** **`5/5` bit-exact** (`113.7 / 107.1 / 66.6 / 55.6 / 58.8 tok/s`, **5-probe mean ratio `0.9972×`** [`−0.28%`]; 4-greedy mean `0.9939×`) + **`75/75` exact top-1 match**; **`rc2.7` `noop.wsp` vs `TF_DS_WSP_*` unset:** **`0.0` max abs diff** across all `75 × 129,280 = 9,696,000` FP32 logits | Zero regression (within short-window `n=1` jitter on unchanged compute kernels) when constrained decoding and `WSPP0001` hooks are unused; API telemetry field `logit_mask_ms` omitted on unconstrained responses; live `2× Spark` tests verify `noop.wsp` + bounded Rank 0 `WSPT0001` trace capture while non-zero `WSPP0001` patch mutation, checksum validation, shared-expert slot-`384` protection, and record layout are covered by unit tests in [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold/blob/v1214-spark-rc2.9/scripts/wsp/patch_format.py) ([`wsp.zig`](https://github.com/Gdetrane/TensorFold/blob/v1214-spark-rc2.9/zig/src/families/dsv41/wsp.zig)); `3FS` chunk-slab NVMe spill verified on a `16,216`-tok prompt (`4.566 s` cold → `0.327 s` warm RAM [`15,872` cached, `14.0×`]; cross-restart NVMe spill restore Time To First Token [TTFT] `0.514 s` [`8.9×`], `0` CRC errors) |
+| **Unconstrained Parity (`TF_DS_WSP_*` unset & zero-delta `noop.wsp`)** | `v1214-spark-rc2.6` (`5` `bs=1` `draft=true` probes [`40–160` tok, `n=1`]: `4` greedy `T=0` [`96`-tok code `118.8`, `160`-tok math-think `105.1`, `40`-tok prose `66.6`, `96`-tok general `55.6`] + `1` seeded `T=1.0` [`96`-tok `58.2 tok/s`] + `75` single-step full-vocab prompts) | **`rc2.7` (`TF_DS_WSP_*` unset) vs `rc2.6`:** **`5/5` bit-exact** (`113.7 / 107.1 / 66.6 / 55.6 / 58.8 tok/s`, **5-probe mean ratio `0.9972×`** [`−0.28%`]; 4-greedy mean `0.9939×`) + **`75/75` exact top-1 match**; **`rc2.7` `noop.wsp` vs `TF_DS_WSP_*` unset:** **`0.0` max abs diff** across all `75 × 129,280 = 9,696,000` FP32 logits | Zero regression (within short-window `n=1` jitter on unchanged compute kernels) when constrained decoding and optional Weight-Space Patching (`WSPP0001` checksummed binary weight-patch / `WSPT0001` bounded Rank-0 activation/routing trace) hooks are unused; API telemetry field `logit_mask_ms` omitted on unconstrained responses; live `2× Spark` tests verify `noop.wsp` + bounded Rank 0 `WSPT0001` trace capture while non-zero `WSPP0001` patch mutation, checksum validation, shared-expert slot-`384` protection, and record layout are covered by unit tests in [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold/blob/v1214-spark-rc2.9/scripts/wsp/patch_format.py) ([`wsp.zig`](https://github.com/Gdetrane/TensorFold/blob/v1214-spark-rc2.9/zig/src/families/dsv41/wsp.zig)); `3FS` chunk-slab NVMe spill verified on a `16,216`-tok prompt (`4.566 s` cold → `0.327 s` warm RAM [`15,872` cached, `14.0×`]; cross-restart NVMe spill restore Time To First Token [TTFT] `0.514 s` [`8.9×`], `0` CRC errors) |
 | **OpenAI `logprobs` & API Contract (`top_logprobs` `1..20`)** | Unsupported (`HTTP 400`) | **`24/24` PASS (`0.0` exact FP64 error)** | Exact IEEE-754 `log_softmax` match (`0.0` max error vs host FP64 reference over identical FP32 logits) across `11` API/accuracy/hook checks (`/v1/chat/completions`, SSE, `/v1/completions`, `allowed_token_ids`, `logit_bias`), `5` `draft=true == draft=false` parity checks (active MTP on `logprobs`; safe single-token fallback parity on `json_object`, `guided_regex`, `logit_bias`, and TensorFold's `soareverix` weighted-choice prior object — upgraded to true multi-token constrained MTP speculation in `rc2.8`), `1` fail-closed incomplete-JSON check (`max_tokens=1`), and `7` negative `HTTP 400` validation checks |
 | **Full-Vocab Mask Latency (`129,280` tokens, `json_object`, `bs=1`, `40L`, `T=0`, `draft=false`, `thinking=off`, `max_tokens=256`, `n=8` paired)** | `21.877 ms` TPOT (`p50`, single-token `draft=false` decode ≈ `45.7 tok/s`) | **`p50 = 0.030 ms` / `p99 = 0.371 ms`** in-engine mask (`max = 0.375 ms`; constrained Time Per Output Token [TPOT] `p50 = 21.959 ms`) | **`+0.074 ms` (`p50`) / `+0.179 ms` (`max` across `n=8` pairs)** of per-pair TPOT deltas `(constrained_i − unconstrained_i)` (diff of group medians `21.959 − 21.877 = +0.082 ms`; `< 0.50 ms` target). In `rc2.7`, constrained requests fell back internally to single-token decode (`~45.7 tok/s` at `bs=1`) even when server drafting was on; `rc2.8` replaces that fallback with grammar-aware MTP speculation (see Table 0a above) |
 | **Adversarial JSON / Schema Suite (`5` buckets × `10` prompts: chatty JSON, thinking + schema, strict nested, escaping/unicode, regex/choice)** | Unsupported (`HTTP 400`) | **`49/50 @ 1024` tok · `50/50 (100%) @ 2048` tok** | `0` mid-generation dead-ends and `0` `\uXXXX` escape-bypass hacks (JSON pushdown automaton [`JsonPda`] masks impossible escape prefixes and bounds consecutive structural whitespace). Masking activates cleanly after `</think>` (`10/10` on thinking + schema). The 1 miss at `1024` tok hit `max_tokens` on a verbose valid JSON prefix (fail-closed `HTTP 500` on non-streaming; `stream=true` emits an in-stream SSE `error` payload and closes) and completed in `1,235` tok at `2048` |
@@ -294,7 +310,7 @@ All three columns below ran on the **same TensorFold engine with built-in linear
 
 **Honest speed, memory & quality notes:**
 - **Speed vs EXL3:** Unpacking 2.56 bpw MoE codebooks directly onto Blackwell FP8 Tensor Cores delivers **`1.70×` faster cold prefill**, **`−22.8 GiB` lower cluster weight footprint**, and **`+6.0%` batch-4 decode** than `Mia-AiLab EXL3 2.9 bpw` (which dequantizes MoE weights to BF16). On single-stream (`bs=1`) `256`-token greedy decode, EXL3's `bs=1` quantized GEMV kernel is faster (`100.6` vs `87.4 tok/s`, `−13.2%`), while our release leads on `bs=4` aggregate and long-prefill workloads.
-- **Quality, NLL & KL methodology:** Scored through the identical TensorFold tokenizer on our 50-prompt multi-domain evaluation suite (`40` multi-domain prompts up to `512` tokens across coding, prose, math, reasoning, and multilingual/QA, plus `10` high-entropy open-ended prompts; WikiText-2 PPL has not been run yet). Upgrading `L18–L19, L35–L38` 4-bit `W_down` grids to Meta FAIR **E-Means** centroids cuts 40-prompt ground-truth PPL by **`−2.29%`** (`2.187 → 2.137`). Because full FP8 weights exceed `256 GiB` UMA, `scripts/score_kl.py` computes exact FP64 next-token `KL(P_ref || P_cand)` against a retained single-position `(50, 129280)` logit dump from local `EXL3 2.9 bpw` strictly as a community agreement check.
+- **Quality, NLL & KL methodology:** Scored through the identical TensorFold tokenizer on our 50-prompt multi-domain evaluation suite (`40` multi-domain prompts up to `512` tokens across coding, prose, math, reasoning, and multilingual/QA, plus `10` high-entropy open-ended prompts; WikiText-2 PPL has not been run yet). Upgrading `L18–L19, L35–L38` 4-bit `W_down` grids to Meta FAIR **E-Means** centroids cuts 40-prompt ground-truth PPL by **`−2.29%`** (`2.187 → 2.137`). Because full FP8 weights exceed `256 GiB` UMA, exact FP64 next-token `KL(P_ref || P_cand)` is computed against a retained single-position `(50, 129280)` logit dump from local `EXL3 2.9 bpw` strictly as a community agreement check.
 
 ---
 
@@ -327,7 +343,7 @@ Measured live on the same frozen weights (`v1214-spark-rc2.1`, `<1K` prompt, `51
 - **Speculative Decoding Stack (carried into `v1214-spark-rc2.5`–`rc2.9`):**
   - **Keyed Gumbel Hedge (on by default):** Zero-TV (distribution-exact) stochastic tree drafting synchronized with the CPU verifier's 53-bit SplitMix64 Gumbel stream.
   - **INT8 Tensor-Core Markov Head (on by default):** Per-row symmetric INT8 MTP draft scorer shrinking weights `31.56 MiB → 16.06 MiB` (inside GB10's `24 MiB` L2 cache) at `0.999986–0.999990` logit cosine similarity.
-  - **`LiteTree-DSpark` (opt-in via `LITETREE_PATH` in `scripts/config.env`; `457.7 KiB` BF16 rescorer, `148.9 µs/step`, Apache-2.0 artifact in HF `adapters/`):** **`1.032×` geomean decode speedup** across the 15-cell sweep, with token-exact greedy `T = 0` parity and `12/12` bit-exact seeded determinism across `D = 1, 2, 3`.
+  - **`LiteTree-DSpark` (opt-in via `LITETREE_PATH` in `scripts/config.env`; `457.7 KiB` BF16 rescorer, `148.9 µs/round`, Apache-2.0 artifact in HF `adapters/`):** **`1.032×` geomean decode speedup** across the 15-cell sweep, with token-exact greedy `T = 0` parity and `12/12` bit-exact seeded determinism across `D = 1, 2, 3`.
 - **KV Spill Restore (Isolated Warm Page-Cache Micro-Benchmarks, `8K–336K`):** Compressed Multi-Head Latent Attention (MLA) spill format (`890 B/tok` per Spark; `~285 MiB` of blocks at `336K`, or `298.9 MiB` including the `13.8 MiB` small-state file) with `34.8 GB/s` Grace ARMv9.2 `PMULL+CRC32X` integrity checks achieves warm Linux page-cache restore times of **`1.73 ms`** (`8K`), **`4.43 ms`** (`45K`), **`8.08 ms`** (`90K`), and **`26.42 ms`** (`336K`). For `v1214-spark-rc2.6` cold `O_DIRECT` chunk-slab + kernel AIO restores see Historical Section 1 above (expand *Historical Release Certifications*); for legacy POSIX cold-restart end-to-end TTFT (`18.3K` tok → `1,113 ms`, `4.84×` vs cold prefill), see Historical Section 1a above.
 
 ---
@@ -365,16 +381,16 @@ Opt-in recurrence executes middle layers `L24–L35` (`12` layers) `D` times (`4
 - **Zero KV-pool regression & compatibility:** Fits inside the `18.03 / 17.06 GiB` (Rank 0 / Rank 1) idle UMA headroom (`rc2.5`–`rc2.9` w/ 2-GPU Vision DP2; `17.91 / 18.71 GiB` with 18 `rc2.5` flags OFF) without shrinking the `1.5M` KV pool. **Adapters trained on earlier DeepSeek-V4.1 checkpoint revisions (such as `1017`) are incompatible and rejected by `spark-setup`.**
 - **Two-node placement:** Place `adapters/sushi-dsv41-loop-v1` at the **same host path on both Sparks (Rank 0 and Rank 1)** — `spark-setup start` and `scripts/start_1214.sh` bind-mount that directory read-only into both containers:
 
-```bash
-# 1. Launch with the native 1214 recurrence adapter enabled (same host path required on Rank 0 and Rank 1)
-./scripts/spark-setup start --experimental-looping \
-  --loop-adapter-dir /srv/models/dsv41-1214-hf-pack/adapters/sushi-dsv41-loop-v1
+1. Launch with the native `1214` recurrence adapter enabled (same host path required on Rank 0 and Rank 1):
+   ```sh
+   ./scripts/spark-setup start --experimental-looping \
+     --loop-adapter-dir /srv/models/dsv41-1214-hf-pack/adapters/sushi-dsv41-loop-v1
+   ```
 
-# 2. Opt in to 52 layers (loop_depth=2) or 64 layers (loop_depth=3) on hard turns
-curl -s http://localhost:8888/v1/chat/completions \
-  -H "Content-Type: application/json" \
-  -d '{"model":"DeepSeek-V4.1-Flash-1214","messages":[{"role":"user","content":"Prove every finite division ring is a field."}],"reasoning_effort":"high","loop_depth":2,"temperature":0.7,"max_tokens":4096}'
-```
+2. Opt in to `52` layers (`loop_depth=2`) or `64` layers (`loop_depth=3`) on hard turns (`bash`/`zsh`/`fish`):
+   ```sh
+   sh -c 'KEY="$(cat "${API_KEY_FILE:-$HOME/.local/state/dsv41-1214/api-key}")"; printf "header = \"Authorization: Bearer %s\"\n" "$KEY" | curl -sf -K - http://127.0.0.1:8888/v1/chat/completions -H "Content-Type: application/json" -d "$1"' sh '{"model":"DeepSeek-V4.1-Flash-1214","messages":[{"role":"user","content":"Prove every finite division ring is a field."}],"reasoning_effort":"high","loop_depth":2,"temperature":0.7,"max_tokens":4096}'
+   ```
 
 ### Verified `2× DGX Spark` Multi-Depth Latency & Throughput (`v1214-spark-rc2.1` + `LiteTree-DSpark`)
 
@@ -397,11 +413,11 @@ See [`docs/tuning-and-tradeoffs.md`](docs/tuning-and-tradeoffs.md) for the full 
 | Setting | Default / Recommended | Notes |
 |---|---|---|
 | Container runtime | **Podman** (Docker optional) | Rootless Podman tested with `--ulimit memlock=-1` + CDI GPU spec; choose Docker in `wizard` (user in `docker` group on both Sparks). |
-| Engine build tag | **`v1214-spark-rc2.9`** | Built from [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold/releases/tag/v1214-spark-rc2.9) (12 audited `sm_121` fatbins incl. 68-entry `dsv41_tfq3.fatbin` and `dsv41_dense3_v4.fatbin`, `rc2.6` 3FS-inspired chunk-slab NVMe spill engine, `rc2.7` native full-vocab `LogitsProcessor` + OpenAI `logprobs` + default-OFF `WSPP0001`/`WSPT0001` ABI, `rc2.8` 80-register Direct-FP8 MoE gate/up + grammar-aware MTP speculation, and `rc2.9` DSML hold-cap, route-safe OpenAI SSE keepalives & repetition guard); defaults loaded from `engine/env.direct-fp8-1214.example` + `scripts/config.env`. |
-| `rc2.9` DSML Hold-Cap, SSE Keepalive & Repetition Guard | **`TF_SERVER_DSML_HOLD_MAX_BYTES=131072`, `TF_SERVER_SSE_DATA_KEEPALIVE_S=15`, `TF_DS_REP_GUARD=1`** | All 3 default to `0`/OFF in the compiled binary (Rank 0 server/host guards; `0` restores exact `rc2.8` behavior with zero CUDA/kernel edits). `HOLD_MAX_BYTES` (`128 KiB`, sized for large agentic file-edit arguments) fails open UTF-8-safely if an unclosed `<｜DSML｜` block stalls output; `SSE_DATA_KEEPALIVE_S` sends valid empty-delta JSON chunks on `/v1/chat/completions` every `15 s` (`/v1/completions` & `/v1/responses` keep `: ping\n\n`, `/v1/messages` keeps Anthropic `event: ping`, `0` leaked chat chunks); `TF_DS_REP_GUARD=1` (optional `TF_DS_REP_GUARD_MIN_TOKENS=192`, `TF_DS_REP_GUARD_MIN_REPS=8`; cycle period `p = 1` floor `max(64, min_reps)`, `p ∈ [2..64]` floor `max(min_tokens, min_reps × p)`) breaks degenerate unconstrained token loops in `< 5 s` (`finish_reason="length"`) while automatically bypassing all grammar-constrained and logit-controlled requests (`0` FPs across `1.46M` archived tokens). |
+| Engine build tag | **`v1214-spark-rc2.9`** | Built from [`Gdetrane/TensorFold`](https://github.com/Gdetrane/TensorFold/releases/tag/v1214-spark-rc2.9) (**12** audited external `sm_121` fatbins compiled & verified into `/opt/tensorfold/kernels`, **11** mapped to `TF_DS_*_FATBIN` defaults in `engine/Containerfile` because `TF_DS_DENSE3_FATBIN` selects `dsv41_dense3_v4.fatbin` [bundling v3+v4 decode] while `dsv41_dense3.fatbin` stays on disk for `TF_DS_DENSE_V4=0` fallback; `dsv41_tfq3.fatbin` carries 68 entries; plus `rc2.6` 3FS-inspired chunk-slab NVMe spill, `rc2.7` native full-vocab `LogitsProcessor` + OpenAI `logprobs` + default-OFF `WSPP0001`/`WSPT0001` weight-patch/trace ABI, `rc2.8` 80-register Direct-FP8 MoE gate/up + grammar-aware MTP speculation, and `rc2.9` DSML hold-cap, route-safe OpenAI SSE keepalives & repetition guard); defaults loaded from `engine/env.direct-fp8-1214.example` + `scripts/config.env` overrides. |
+| `rc2.9` DSML Hold-Cap, SSE Keepalive & Repetition Guard | **`TF_SERVER_DSML_HOLD_MAX_BYTES=131072`, `TF_SERVER_SSE_DATA_KEEPALIVE_S=15`, `TF_DS_REP_GUARD=1`** | All 3 default to `0`/OFF in the compiled binary (Rank 0 server/host guards; `0` restores exact `rc2.8` behavior with zero CUDA/kernel edits). `HOLD_MAX_BYTES` (`128 KiB`, sized for large agentic file-edit arguments) fails open UTF-8-safely if an unclosed `<｜DSML｜` block stalls output; `SSE_DATA_KEEPALIVE_S` sends valid empty-delta JSON chunks on `/v1/chat/completions` every `15 s` (`/v1/completions` & `/v1/responses` keep `: ping\n\n`, `/v1/messages` keeps Anthropic `event: ping`, `0` leaked chat chunks); `TF_DS_REP_GUARD=1` (recipe-wired `TF_DS_REP_GUARD_MIN_TOKENS=192`, `TF_DS_REP_GUARD_MIN_REPS=8`; cycle period `p = 1` floor `max(64, min_reps)`, `p ∈ [2..64]` floor `max(min_tokens, min_reps × p)`) breaks degenerate unconstrained token loops in `< 5 s` (`finish_reason="length"`) while automatically bypassing all grammar-constrained (`json_object`, `json_schema`, `guided_regex`, `guided_choice`) and logit-controlled (`allowed_token_ids`, `logit_bias`, `soareverix`) requests (`0` FPs across `1.46M` archived tokens). |
 | `rc2.8` Grammar-Aware MTP & 80-Reg MoE | **`TF_DS_TFQ3_FP8_GU_OPT=1`, `TF_DS_GRAMMAR_SPEC=1`, `TF_DS_GRAMMAR_SPEC_PRUNE=1`** | All 3 default OFF in compiled binary (`=0` restores exact `rc2.7` behavior with `66/66` byte-identical baseline Direct-FP8 SASS). `GU_OPT=1` drops Direct-FP8 MoE gate/up registers `128 → 80` (`33.3% → 50.0%` occ, `0` spills; must match identically on both ranks because it is hashed into the TP2 startup digest). `GRAMMAR_SPEC=1` replaces `rc2.7`'s single-token fallback on constrained streams with true multi-token MTP speculation — combined `rc2.8` accelerates structured outputs **`2.16×–2.65×` (`bs=1`) / `1.43×–1.83×` (`bs=4`)** at `T=0, thinking=off` with `100%` bit-exact `draft=true == draft=false` parity (`PRUNE=1` prunes grammar-invalid draft-head candidates; `PRUNE=0` retains `99.3%` of the 6-cell weighted composite speedup as a clean kill-switch). |
-| `rc2.7` Constrained Decoding & `logprobs` | **Per-request opt-in (`0` unconstrained overhead)** | Pass `response_format` (`json_object`/`json_schema`), `guided_regex`, `guided_choice`, `allowed_token_ids`, `logit_bias`, TensorFold's custom `soareverix` JSON object (weighted-choice / per-step logit priors; schema in [`zig/src/server/fields.zig`](https://github.com/Gdetrane/TensorFold/blob/v1214-spark-rc2.9/zig/src/server/fields.zig)), or `logprobs`/`top_logprobs` (`1..20`) on standard OpenAI routes (`p99 = 0.358 ms` `json_object` mask overhead at `bs=1, draft=false` on `rc2.8` [`0.371 ms` on `rc2.7`]; `49/50 @ 1K` & `50/50 @ 2K` adversarial JSON compliance; `0.0` exact FP64 `logprobs` error; `draft=true == draft=false` bit-exact parity; `logprobs=true` + `thinking=on` intentionally keeps `draft=false` to preserve exact forced-`</think>` budget-override `logprobs`). **Fail-closed note:** hitting `max_tokens` before a constrained JSON document closes fails closed (`HTTP 500` on non-streaming responses; in-stream SSE `error` payload + stream close when `stream=true`) rather than returning truncated JSON — size `max_tokens` accordingly (especially with thinking enabled) and handle SDK `500` retries. Optional binary weight-patch (`TF_DS_WSP_PATCH`, place inside an already-mounted model directory or bind-mount manually at the same container path on both Sparks) and Rank 0 trace (`TF_DS_WSP_DUMP`, requires a writable container path / bind-mount on Rank 0) hooks stay OFF unless explicitly set (binary schema & encoders in [`Gdetrane/TensorFold` `scripts/wsp/patch_format.py`](https://github.com/Gdetrane/TensorFold/blob/v1214-spark-rc2.9/scripts/wsp/patch_format.py)). |
-| `rc2.6` Chunk-Slab NVMe Spill | **`TF_DS_SPILL_CHUNK_ENGINE=1`, `TF_DS_SPILL_CHUNK_AIO=1`, `TF_DS_SPILL_CHUNK_COMPACT=1`** | Pre-allocated chunk slabs + ARM64 hardware CRC32X WAL + Podman-seccomp-safe raw Linux kernel AIO + idle group compaction (`14.4×` faster boot, `3.10×` faster commits, standalone `1.81×` Podman / `1.98×` bare-metal faster `336K` cold restores, `20 KiB` day-0 disk). `TF_DS_SPILL_GIB` caps **combined** `blocks.slab + small.slab` physical stride bytes (`+15.06%` block alignment stays *inside* the cap). Set `TF_DS_SPILL_CHUNK_ENGINE=0` for legacy POSIX store. On `4 TB` Sparks, set recipe `scripts/config.env` `NVME_SPILL_GIB="512"` (wires `--spill-gib 512` + `TF_DS_SPILL_GIB=512`; full `512 GiB` occupancy draws `~1.09 GiB`/rank host RSS and requires `~910 GiB`/node upfront free NVMe to hold weights/Engram/container + full `512 GiB` spill while keeping `100 GiB` free via optional `--spill-min-free-gib 100`; ONLY enable `512 GiB` with `CHUNK_ENGINE=1`). |
+| `rc2.7` Constrained Decoding & `logprobs` | **Per-request opt-in (`0` unconstrained overhead)** | Pass `response_format` (`json_object`/`json_schema`), `guided_regex`, `guided_choice`, `allowed_token_ids`, `logit_bias`, TensorFold's custom `soareverix` JSON object (weighted-choice / per-step logit priors; schema in [`zig/src/server/fields.zig`](https://github.com/Gdetrane/TensorFold/blob/v1214-spark-rc2.9/zig/src/server/fields.zig)), or `logprobs`/`top_logprobs` (`1..20`) on standard OpenAI routes (`p99 = 0.358 ms` `json_object` mask overhead at `bs=1, draft=false` on `rc2.8` [`0.371 ms` on `rc2.7`]; `49/50 @ 1K` & `50/50 @ 2K` adversarial JSON compliance; `0.0` exact FP64 `logprobs` error; `draft=true == draft=false` bit-exact parity; `logprobs=true` + `thinking=on` intentionally keeps `draft=false` to preserve exact forced-`</think>` budget-override `logprobs`). **Fail-closed note:** hitting `max_tokens` before a constrained JSON document closes fails closed (`HTTP 500` on non-streaming responses; in-stream SSE `error` payload + stream close when `stream=true`) rather than returning truncated JSON — size `max_tokens` accordingly (especially with thinking enabled) and handle SDK `500` retries. Engine-level optional binary weight-patch (`TF_DS_WSP_PATCH`) and Rank 0 trace (`TF_DS_WSP_DUMP`) hooks stay OFF unless explicitly set via `TF_*` overrides in `scripts/config.env` (note: custom host paths outside already-mounted model directories require manual container bind-mounts — there are no dedicated recipe mount fields; binary schema & encoders live in [`Gdetrane/TensorFold` `scripts/wsp/patch_format.py`](https://github.com/Gdetrane/TensorFold/blob/v1214-spark-rc2.9/scripts/wsp/patch_format.py)). |
+| `rc2.6` Chunk-Slab NVMe Spill | **`TF_DS_SPILL_CHUNK_ENGINE=1`, `TF_DS_SPILL_CHUNK_AIO=1`, `TF_DS_SPILL_CHUNK_COMPACT=1`** | Lazily grown fixed-stride chunk slabs + ARM64 hardware CRC32X WAL + Podman-seccomp-safe raw Linux kernel AIO + idle group compaction (`14.4×` faster boot, `3.10×` faster commits, standalone `1.81×` Podman / `1.98×` bare-metal faster `336K` cold restores, `20 KiB` day-0 disk). `TF_DS_SPILL_GIB` caps **combined** `blocks.slab + small.slab` physical stride bytes (`+15.06%` block alignment stays *inside* the cap). Set `TF_DS_SPILL_CHUNK_ENGINE=0` for legacy POSIX store (strictly capped at `<= 128 GiB`: `NVME_SPILL_GIB > 128` with `TF_DS_SPILL_CHUNK_ENGINE=0` is rejected by both `spark-setup` and `start_1214.sh`). On `4 TB` Sparks, set `NVME_SPILL_GIB="512"` and `SPILL_MIN_FREE_GIB="100"` (or `--spill-gib 512 --spill-min-free-gib 100`, wiring `--spill-min-free-gib 100` + `TF_DS_SPILL_MIN_FREE_GIB=100` on both ranks; unset uses TensorFold's compiled `50 GiB` floor; full `512 GiB` occupancy draws `~1.09 GiB`/rank host RSS and requires `~910 GiB`/node upfront free NVMe). Setting `NVME_SPILL_GIB="0"` cleanly disables NVMe spill, omits all spill mounts/flags, and unsets all 16 residual spill/chunk/CRC/uring env vars. |
 | Max context / shared KV pool | **`1M`** (`1,048,576`) / **`1.5M`** (`1,572,864`) | Matches `1214` YaRN `1M` window while keeping **`18.03 / 17.06 GiB`** (Rank 0 / Rank 1) clean idle UMA with 2-GPU Vision DP2 (`11.51 / 11.00 GiB` in the `rc2.5` 17-suite stress battery; `10.21 / 10.13 GiB` post-soak `MemAvailable` after the `rc2.9` 4-agent soak; `17.91 / 18.71 GiB` idle with 18 `rc2.5` flags OFF). |
 | `rc2.5` Blackwell & algorithmic speedups | **All 18 certified flags ON in recipe** (default OFF in binary) | Radix/fused top-k & `u32` index scores, `4 MiB` persisting L2 + PDL, prefix/spill tries & fast slab placement, fast host BPE/SIMD JSON+SSE (`TF_DS_TOK_FAST`), fast vision prep (`TF_DS_VISION_FAST`), flat suffix + `O(1)` graph-cache LRU (`TF_DS_SUFFIX_FLAT`), `dense3_v4` (banded decode projection kernels), sparse MLA PTX `evict_first` (`.EF`) cache hints, 2-GPU Vision DP2 + async prep, async Engram prefill comm. Every flag can be independently set `=0` for bit-exact fallback. |
 | UMA memory reclaim (`rc2.4+`) | **`ENGINE_NCCL_TRIM=1` + `ENGINE_MALLOC_TUNING=1`** | Trims NCCL shmem (`1,353 → 234–244 MiB`/Spark) and caps glibc arenas (`MALLOC_ARENA_MAX=2`), reclaiming `+3.25 GiB` cluster idle / `+4.39 GiB` cluster post-stress UMA. |
@@ -418,50 +434,24 @@ See [`docs/tuning-and-tradeoffs.md`](docs/tuning-and-tradeoffs.md) for the full 
 
 ## Hardware & Software Prerequisites
 
-- **Compute & Interconnect:** 2× NVIDIA DGX Spark (GB10 `sm_121`, `128.00 GiB` unified LPDDR5X each) connected via direct-attach 200 GbE ConnectX-7 RoCEv2 (`Ethernet MTU ≥ 4200` for `4096`-byte RoCEv2 IB MTU, `GID 3` IPv4 index). Dual-rail 200 GbE (`rocep1s0f1,roceP2p1s0f1`, auto-detected by `doctor`/`wizard`) was used for all benchmarks above; single-rail 200 GbE works too (not separately benchmarked).
-- **Host Software:** Stock NVIDIA DGX OS (Ubuntu 24.04 ARM64) with NVIDIA driver + CUDA `13.0+`, Python `3.10+`, rootless `podman` (with NVIDIA CDI configured) or `docker` (with your user in the `docker` group on both Sparks), `huggingface-cli` (or `hf`), and internet access on Head Spark during `build-engine` (then stream the built image to Worker Spark over SSH).
-- **Headless Recommended:** Stopping desktop GUI services frees `~3–5 GiB` UMA RAM per Spark (checked by `./scripts/spark-setup doctor`).
+Full machine-readable minimums and live-certified baseline versions live in [`manifests/certified-v1214-spark-rc2.9.json`](manifests/certified-v1214-spark-rc2.9.json) (checked automatically by `./scripts/spark-setup doctor`):
+
+- **Compute & Interconnect:** 2× NVIDIA DGX Spark (GB10 `sm_121`, `128.00 GiB` unified LPDDR5X each [`121.69 GiB` Linux `MemTotal`]) connected via direct-attach 200 GbE ConnectX-7 RoCEv2 (`Ethernet MTU >= 4096` minimum recommended, **`4200` certified** for `4096`-byte RoCEv2 IB MTU; `GID 3` IPv4 index). Dual-rail 200 GbE (`rocep1s0f1,roceP2p1s0f1`, auto-detected by `doctor`/`wizard`) was used for all benchmarks above; single-rail 200 GbE works as a non-blocking fallback (not separately benchmarked).
+- **Host Software (both Sparks):** Ubuntu `24.04` ARM64 / NVIDIA DGX OS `>= 7.2.0` (`Ubuntu 24.04.5 LTS`, `DGX OS 7.6.0`, kernel `7.0.0-1025-nvidia` certified; minimum kernel `>= 6.14.0`), NVIDIA driver **`>= 580`** (`580.178.04` certified) + CUDA **`>= 12.8`** minimum for Blackwell `sm_121` (**`13.0` certified**), Python **`>= 3.10`** (`3.12.3` certified), `git`, `rsync`, `huggingface_hub >= 0.34` (`hf` CLI), rootless `podman` (`4.9.3` certified + NVIDIA Container Toolkit `1.20.1` + CDI spec `<= 0.6.0` on Podman `4.9.x`, or Podman `>= 5.0`) OR optional `docker` (`29.6.2` certified, user in `docker` group on both Sparks). Internet access is required on **Head Spark only** (`git clone`, `fetch --sync-worker`, and `build-engine` all pull on Head and stream weights and the built container image to Worker Spark over SSH).
+- **Headless Recommended (`multi-user.target`):** Stopping desktop GUI services (`sudo systemctl set-default multi-user.target && sudo systemctl isolate multi-user.target`, run over SSH or a local TTY) frees `~3–5 GiB` UMA RAM per Spark (checked by `./scripts/spark-setup doctor`; optional GB10 display-memory carveout reclaim frees an additional `~1.75 GiB` when explicitly opted in via `./scripts/spark-setup wizard --enable-carveout`, which sets `TF_CUDA_CARVEOUT=1` in `scripts/config.env` with no reboot required).
 - **NVMe Storage (rank-split steady state per Spark — excl. OS/container/download cache):**
-  - Per node (with `128 GiB` physical NVMe spill cap): **`~407.1 GiB`/node (`~814.2 GiB` cluster-wide)** (`75.29 GiB` rank `tfpw` [TensorFold Packed Weights] + `12.98 GiB` rank `rank-cache` + `1.72 GiB` shared `dense-overlay`/`kit` [cubins, RoPE tables, token map]/`adapters`/`tables` + `189.12 GiB` external Engram shards `47–48` + `128.00 GiB` combined `blocks.slab + small.slab` physical NVMe spill cap — `+15.06%` `512 KiB` block-stride alignment stays *inside* the cap; day-0 allocation is only `20 KiB`), or **`~279.1 GiB`/node (`~558.2 GiB` cluster-wide)** without NVMe spill.
-  - Plan **`~425 GiB` upfront free NVMe per Spark** to cover the `~12–15 GiB` container image (or **`~525 GiB`/Spark** upfront free if passing TensorFold's optional `--spill-min-free-gib 100` CLI guard so spilling fills all `128 GiB`; **`~910 GiB`/Spark** upfront free to fill a `512 GiB` cap while keeping `100 GiB` free), plus `~88 GiB` extra temporary space on Head Spark if downloading the full `178.3 GiB` 2-rank HF pack before syncing Rank 1 to Worker Spark and pruning Rank 1 files locally.
+  - Per node (with `128 GiB` physical NVMe spill cap): **`407.12 GiB`/node (`~407.1 GiB`/node, `~814.2 GiB` cluster-wide)** (`90.0 GiB` rank weights/cache/overlay/kit/adapters [`75.29` `tfpw` + `12.98` `rank-cache` + `1.72` shared `dense-overlay`/`kit`/`adapters`/`tables`] + `189.12 GiB` external Engram shards `47–48` + `128.00 GiB` combined `blocks.slab + small.slab` physical NVMe spill cap — `+15.06%` `512 KiB` block-stride alignment stays *inside* the cap; day-0 allocation is only `20 KiB`), or **`279.12 GiB`/node (`~558.2 GiB` cluster-wide)** without NVMe spill (`NVME_SPILL_GIB="0"`).
+  - Including the `~15.0 GiB` container image gives **`422.12 GiB`/node** exact (**plan `~425 GiB`/node** upfront minimum with repo/buffer), or **`472.12 GiB`/node** (**plan `~475 GiB`/node**) to fill all `128 GiB` spill above TensorFold's compiled `50 GiB` free-space floor, **`522.12 GiB`/node** (**plan `~525 GiB`/node**) with `SPILL_MIN_FREE_GIB="100"` (`./scripts/spark-setup wizard --spill-min-free-gib 100`), and **`906.12 GiB`/node** (**plan `~910 GiB`/node**) on `4 TB` Sparks to fill a `512 GiB` spill cap while keeping `100 GiB` free. If downloading the full `178.28 GiB` 2-rank HF pack to Head Spark before syncing Rank 1 to Worker Spark and pruning Rank-1-only files (`88.28 GiB`) from Head, add `88.28 GiB` temporary space on Head (**`495.4 GiB` peak excluding image / `510.4 GiB` exact — plan `~513 GiB` including image and repo/buffer**).
 
 ---
 
-## Advanced (Optional): Rebuilding the Dense Overlay & Reference Quantizer
+## Pre-Built Weight Pack Layout (`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`)
 
-Most operators should use the pre-built plug-and-play HuggingFace pack [`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`](https://huggingface.co/mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8), which already includes the finished `75.29 GiB/rank` Direct-FP8 shards, codebook tables, pre-built `12.98 GiB/rank` TP2 `rank-cache/` files, `dense-overlay/`, `kit/`, and optional `adapters/` (see [`docs/HF_MODEL_CARD.md`](docs/HF_MODEL_CARD.md) for the full manifest).
+All operators serve directly from the pre-built, SHA-256-verified HuggingFace pack [`mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8`](https://huggingface.co/mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8) (`338` files, `178.28 GiB`, zero offline rank-cache or quantization build required; see [`docs/HF_MODEL_CARD.md`](docs/HF_MODEL_CARD.md) for the complete file inventory and per-layer quantization details):
 
-### Optional: Rebuilding the Dense EXL3 Overlay & Rank Caches from Scratch
-
-Only needed if you wish to regenerate the TP2 rank caches locally on **one DGX Spark (ARM64 `sm_121`)** with `>= 64 GiB` RAM, `~1.1 TB` free disk, `torch` + CUDA (`nvcc`), `numpy`, and `safetensors`, against [`Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw`](https://huggingface.co/Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw) and [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214):
-
-```bash
-# 0. Single-host container build on DGX Spark (pass --runtime docker on stock DGX OS)
-./engine/build_engine.sh
-
-# 1. Encode official 1214 Engram WKV tensors (layers.{1,14}.engram.wkv) into EXL3 K=5 mul1
-python3 overlay/encode_1214_engram_exl3.py \
-  --release-dir /path/to/DeepSeek-V4.1-Flash-1214 \
-  --out /path/to/1214-engram-wkv.safetensors \
-  --arch sm_121
-
-# 2. Merge encoded Engram WKV and TensorFold chat template onto the MIT-licensed Mia-AiLab EXL3 dense/head base
-python3 overlay/prepare_1214_tf_overlay.py \
-  --src /path/to/Mia-AiLab-EXL3-2.9bpw \
-  --engram-wkv /path/to/1214-engram-wkv.safetensors \
-  --dst /path/to/1214-overlay \
-  --chat-template model/chat_template.jinja
-
-# 3. Build TensorFold TP2 rank-cache files for Rank 0 and Rank 1 (pass --runtime docker on stock DGX OS)
-./overlay/build_rank_cache.sh --model-dir /path/to/1214-overlay --out-dir /path/to/model-root/rank0 --rank 0 --world 2
-./overlay/build_rank_cache.sh --model-dir /path/to/1214-overlay --out-dir /path/to/model-root/rank1 --rank 1 --world 2
-```
-
-### Reference Direct-FP8 Quantizer (`quantizer/`)
-
-- **What is published here:** `quantizer/` ships our reference CUDA/Python causal sub-block BEAM LDLQ encoder scripts (`build_1214_base_37l.py` for the base 37-layer pass, `build_1214_r60_37l.py` for gate/up refinement, `fp8_codec.py`, and the Hessian-weighted [QuIP#](https://arxiv.org/abs/2402.04396)-style LDLQ beam-search CUDA kernels in `quantizer/`). Note that `build_1214_base_37l.py` reflects the earlier base pass (`30×(2,3)` + `7×(3,3)` routed layout with 3-bit down-projection `W_down`, expecting external base-pass helper binaries `libencode_r33.so` / `append_shared`) rather than a one-command end-to-end rebuilder.
-- **What is NOT published in `quantizer/`:** The Hessian calibration collector (`layer_XX_hx.f32`), the external base-pass helper binaries, and the subsequent upgrade pass that promotes `L15`/`L30` to `(3,3)` and re-encodes `L18–L19, L35–L39` `W_down` at 4-bit (with Meta FAIR E-Means centroids on `L18–L19, L35–L38`) are omitted here — the finished Direct-FP8 shards (`tfpw/`) and codebook tables (`tables/`) ship pre-built and SHA-256 verified in the live HF weight pack.
-- **Rank-sharded file layout (`TFPW` / `.fp8.tffpw`):** TensorFold Packed Weights (`TFPW`) are stored under `tfpw/` (`layer_XX.rank0.fp8.tffpw` and `layer_XX.rank1.fp8.tffpw`, **`75.29 GiB` per rank**). Place only `rank0` + `tfpw/layer_*.rank0.fp8.tffpw` on Rank 0 and only `rank1` + `tfpw/layer_*.rank1.fp8.tffpw` on Rank 1.
+- **Rank-sharded Direct-FP8 MoE weights (`tfpw/`):** TensorFold Packed Weights (`TFPW`, `.fp8.tffpw`) across `37` MoE layers (`L00–L19, L23–L39`; `28` at `(2,3)`, `L15`/`L30` at `(3,3)`, `L18–L19, L35–L38` at `(3,4)` Meta FAIR E-Means `W_down`, `L39` at `(3,4)` LDLQ `W_down`, plus 5-bit fused shared expert at slot `384` alongside the `384` routed experts `0..383`), **`75.29 GiB` per rank** (`150.59 GiB` total). Place only `layer_*.rank0.fp8.tffpw` on Head Spark (Rank 0) and only `layer_*.rank1.fp8.tffpw` on Worker Spark (Rank 1).
+- **Pre-built rank-sharded EXL3 dense/head/L20–L22 caches (`rank-cache/`):** `rank0of2-*.bin` on Head Spark and `rank1of2-*.bin` on Worker Spark, **`12.98 GiB` per rank** (`25.96 GiB` total; zero offline build).
+- **Shared assets on both Sparks (`1.72 GiB` total):** `dense-overlay/` (`0.97 GiB`, incl. `model-vision.safetensors` for 2-GPU Vision DP2 and TensorFold-compatible `chat_template.jinja`), `kit/` (`0.62 GiB`, RoPE tables, token map, AOT helper cubins, vision gate biases), `tables/` (`~29 KiB`, `pw_fp8_tables.bin` `0a51fc71…` & `pw_v3_tables.bin` `18f891cf…`), optional `adapters/` (`0.13 GiB`, `LiteTree-DSpark` & `sushi-dsv41-loop-v1`), plus external official Engram shards `47–48` (`189.12 GiB`) fetched directly from [`deepseek-ai/DeepSeek-V4.1-Flash-1214`](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214).
 
 ---
 
@@ -469,33 +459,39 @@ python3 overlay/prepare_1214_tf_overlay.py \
 
 ```text
 .
-├── assets/                    # Verified spec & decode showcase cards + festive Santa whale
+├── assets/                       # Verified spec & decode showcase cards + festive Santa whale
+├── CREDITS.md                    # Upstream project & paper acknowledgments
 ├── docs/
-│   ├── tuning-and-tradeoffs.md  # Memory budget, rc2.5–rc2.9 toggles, context/pool presets, thinking effort, D=1/2/3 tradeoffs
-│   ├── HF_MODEL_CARD.md       # HuggingFace model card & license/attribution specification
-│   └── hf-upload-plan.md      # Maintainer resumable, bandwidth-throttled HuggingFace upload runbook
-├── engine/                    # TensorFold container build recipe & v1214-spark-rc2.9 runtime env profiles
+│   ├── tuning-and-tradeoffs.md   # Memory budget, rc2.5–rc2.9 toggles, context/pool presets, thinking effort, D=1/2/3 tradeoffs
+│   └── HF_MODEL_CARD.md          # HuggingFace model card & license/attribution specification
+├── engine/                       # TensorFold Containerfile, build_engine.sh & v1214-spark-rc2.9 runtime env profiles
+├── LICENSE                       # Apache License 2.0
+├── manifests/
+│   ├── latest.json               # Pointer to active certified release manifest
+│   └── certified-v1214-spark-rc2.9.json  # Non-sensitive certified environment baseline, fatbins & parameter tradeoffs
 ├── model/
-│   └── chat_template.jinja    # TensorFold-compatible DeepSeek-V4.1 Jinja chat template
-├── overlay/                   # Optional 1214 dense/EXL3 overlay & Engram attention weight builder
-├── quantizer/                 # Reference 37-layer Direct-FP8 LDLQ (Hessian-weighted) quantizer & CUDA kernels
+│   └── chat_template.jinja       # TensorFold-compatible DeepSeek-V4.1 Jinja chat template
+├── NOTICE                        # Third-party license & attribution notices
 ├── scripts/
-│   ├── spark-setup            # Interactive CLI: doctor, wizard, download-plan, build-engine, start/stop/status
-│   ├── start_1214.sh          # Shell-agnostic 2-node launcher (Podman default, Docker optional)
-│   ├── stop_1214.sh           # Clean 2-node teardown
-│   ├── score_kl.py            # Exact FP64 next-token KL(P_ref || P_cand) verifier over saved logit dumps
-│   └── hf/                    # SHA-256 manifest builder/verifier + resumable HF upload helper
+│   ├── spark-setup               # Turnkey CLI: doctor, plan, wizard, download-plan, fetch, build-engine, start/stop/status
+│   ├── start_1214.sh             # Shell-agnostic 2-node launcher with rollback trap (Podman default, Docker optional)
+│   ├── stop_1214.sh              # Clean 2-node teardown with error propagation
+│   └── config.env.example        # Tracked cluster configuration template
 ├── skills/
 │   └── deploy-2x-spark/SKILL.md  # Agent Install Skill (Claude Code / Codex / Agent Skills)
-└── tests/                     # Hygiene, CLI/doctor/shell, and HF manifest/upload test suites
+├── spark_setup/                  # Python package powering spark-setup (manifest, config, runtime, doctor, plan, wizard, cli, ssh)
+└── tests/                        # Hygiene, manifest/plan, CLI/doctor/shell & runtime test suites
 ```
 
 ---
 
 ## Local Verification & Tests
 
-```bash
-python3 -m unittest discover -s tests -v
+Run the full unit test suite (standard mode, then `-O` mode to verify assert-free safety):
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v
+PYTHONDONTWRITEBYTECODE=1 python3 -O -m unittest discover -s tests -v
 ```
 
 ---
@@ -534,4 +530,4 @@ This project exists because of remarkable open-source engineering and research a
 
 ## License
 
-Code, quantizer, scripts, and documentation are licensed under the **Apache License 2.0** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [CREDITS.md](CREDITS.md). Model weights and adapters are distributed separately under their respective licenses (`MIT` for `deepseek-ai/DeepSeek-V4.1-Flash-1214` and retained `Mia-AiLab` EXL3 v3 dense/head base; `Apache-2.0` for original Direct-FP8 shards, `LiteTree-DSpark`, and `sushi-dsv41-loop-v1`).
+Code, scripts, and documentation are licensed under the **Apache License 2.0** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [CREDITS.md](CREDITS.md). Model weights and adapters are distributed separately under their respective licenses (`MIT` for `deepseek-ai/DeepSeek-V4.1-Flash-1214` and retained `Mia-AiLab` EXL3 v3 dense/head base; `Apache-2.0` for original Direct-FP8 shards, `LiteTree-DSpark`, and `sushi-dsv41-loop-v1`).

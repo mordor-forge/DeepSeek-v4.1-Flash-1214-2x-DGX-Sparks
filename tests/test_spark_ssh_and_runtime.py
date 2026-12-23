@@ -1,7 +1,10 @@
 """Tests for shell-agnostic SSH (bash/zsh/fish) and Podman/Docker runtime plumbing."""
 from __future__ import annotations
 
+import os
+import shlex
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -13,17 +16,26 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from spark_setup.config import ClusterConfig
+from spark_setup.defaults import SPILL_DISABLE_CLEAR_KEYS
 from spark_setup.runtime import (
     build_engine_image_argv,
+    build_image_transfer_spec,
+    build_posix_stop_script,
     build_rank0_run_argv,
     build_rank1_run_argv,
     build_rank_cache_argv,
+    build_serving_env_map,
+    evaluate_stop_results,
+    format_http_url,
     resolve_runtime,
 )
 from spark_setup.ssh import (
+    CommandResult,
+    SubprocessRunner,
     build_posix_exec_script,
     build_shell_agnostic_probe_script,
     build_ssh_argv,
+    build_ssh_raw_argv,
 )
 
 
@@ -602,6 +614,408 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
             "TF_DS_TREE_FATBIN",
         ):
             self.assertIn(f'{fatbin_env}="/opt/tensorfold/kernels/', text)
+
+    def test_runtime_hardening_spill_min_free_rep_guard_profile_overrides_and_clean_disable(self) -> None:
+        # P0-04 / P0-05: SPILL_MIN_FREE_GIB, rep-guard thresholds, and extra env_overrides on BOTH ranks
+        cfg = ClusterConfig(
+            nvme_spill_gib=512,
+            spill_min_free_gib=100,
+            tf_ds_rep_guard=True,
+            tf_ds_rep_guard_min_tokens=256,
+            tf_ds_rep_guard_min_reps=10,
+            env_overrides={
+                "TF_DS_DENSE_V3": "0",
+                "TF_DS_R66_HEDGE": "0",
+                "TF_DS_ROUND_MS": "21.60,22.00",
+            },
+        )
+        rt = resolve_runtime("podman")
+        r0 = build_rank0_run_argv(cfg, rt, api_key_host_path="/tmp/k", repo_root=ROOT)
+        r1 = build_rank1_run_argv(cfg, rt, repo_root=ROOT)
+
+        for cmd in (r0, r1):
+            self.assertIn("TF_DS_SPILL_MIN_FREE_GIB=100", cmd)
+            self.assertIn("--spill-min-free-gib", cmd)
+            self.assertIn("100", cmd)
+            self.assertIn("TF_DS_REP_GUARD=1", cmd)
+            self.assertIn("TF_DS_REP_GUARD_MIN_TOKENS=256", cmd)
+            self.assertIn("TF_DS_REP_GUARD_MIN_REPS=10", cmd)
+            self.assertIn("TF_DS_DENSE_V3=0", cmd)
+            self.assertIn("TF_DS_R66_HEDGE=0", cmd)
+            self.assertIn("TF_DS_ROUND_MS=21.60,22.00", cmd)
+
+        # Default spill_min_free_gib=None omits --spill-min-free-gib & TF_DS_SPILL_MIN_FREE_GIB
+        cfg_default = ClusterConfig()
+        r0_def = build_rank0_run_argv(cfg_default, rt, api_key_host_path="/tmp/k", repo_root=ROOT)
+        self.assertNotIn("--spill-min-free-gib", r0_def)
+        self.assertFalse(any(t.startswith("TF_DS_SPILL_MIN_FREE_GIB=") for t in r0_def))
+
+        # P1-06: NVME_SPILL_GIB=0 cleanly omits ALL 16 SPILL_DISABLE_CLEAR_KEYS and rep-guard OFF omits min_tokens/reps
+        cfg_zero = ClusterConfig(nvme_spill_gib=0, tf_ds_rep_guard=False)
+        env_zero = build_serving_env_map(cfg_zero, repo_root=ROOT)
+        self.assertEqual(env_zero["TF_DS_SPILL_GIB"], "0")
+        for cleared in SPILL_DISABLE_CLEAR_KEYS:
+            self.assertNotIn(cleared, env_zero, f"Residual spill key {cleared} must be cleared when NVME_SPILL_GIB=0")
+        self.assertEqual(env_zero["TF_DS_REP_GUARD"], "0")
+        self.assertNotIn("TF_DS_REP_GUARD_MIN_TOKENS", env_zero)
+        self.assertNotIn("TF_DS_REP_GUARD_MIN_REPS", env_zero)
+
+        # P0-10: Missing ENV_PROFILE fails fast with FileNotFoundError
+        cfg_bad_prof = ClusterConfig(env_profile="engine/nonexistent-profile.example")
+        with self.assertRaises(FileNotFoundError):
+            build_serving_env_map(cfg_bad_prof, repo_root=ROOT)
+
+    def test_unified_runtime_resolution_rejects_conflicts_and_infers_cmd_flavor(self) -> None:
+        # P0-09: auto + /usr/bin/docker resolves docker even when podman is installed
+        rt_auto_doc = resolve_runtime(
+            "auto",
+            explicit_cmd="/usr/bin/docker",
+            which_fn=lambda n: f"/usr/bin/{n}",
+        )
+        self.assertEqual(rt_auto_doc.flavor, "docker")
+        self.assertEqual(rt_auto_doc.executable, "/usr/bin/docker")
+
+        # Contradictory explicit flavor + cmd fails fast
+        with self.assertRaises(ValueError):
+            resolve_runtime("docker", explicit_cmd="/usr/bin/podman")
+        with self.assertRaises(ValueError):
+            resolve_runtime("podman", explicit_cmd="/usr/bin/docker")
+        with self.assertRaises(ValueError):
+            resolve_runtime("podman", explicit_cmd="podman --remote")
+
+        # Opaque custom wrapper preserves explicit flavor
+        rt_wrap = resolve_runtime("docker", explicit_cmd="/opt/custom-rt")
+        self.assertEqual(rt_wrap.flavor, "docker")
+        self.assertEqual(rt_wrap.executable, "/opt/custom-rt")
+
+    def test_image_transfer_spec_streaming_pipeline_and_ipv6_urls(self) -> None:
+        rt = resolve_runtime("podman")
+        spec = build_image_transfer_spec(
+            rt,
+            image_tag="localhost/tensorfold-dsv41:v1214-spark-rc2.9",
+            worker="ops@198.51.100.11",
+        )
+        self.assertEqual(spec.save_argv, ("podman", "save", "localhost/tensorfold-dsv41:v1214-spark-rc2.9"))
+        self.assertEqual(spec.load_ssh_argv[-3:], ("ops@198.51.100.11", "podman", "load"))
+        self.assertIn("podman save", spec.pipeline_display)
+        self.assertIn("| ssh ", spec.pipeline_display)
+
+        # Unsafe remote token rejected by build_ssh_raw_argv
+        with self.assertRaises(ValueError):
+            build_ssh_raw_argv("ops@198.51.100.11", ["podman;rm -rf /"])
+
+        # Real SubprocessRunner.run_pipeline streams stdout -> stdin and propagates both source & dest failures
+        runner = SubprocessRunner()
+        res_ok = runner.run_pipeline(
+            [sys.executable, "-c", "import sys; sys.stdout.write('hello-stream\\n')"],
+            [sys.executable, "-c", "import sys; data = sys.stdin.read(); sys.stdout.write(data.upper())"],
+        )
+        self.assertEqual(res_ok.returncode, 0)
+        self.assertEqual(res_ok.stdout.strip(), "HELLO-STREAM")
+
+        res_src_fail = runner.run_pipeline(
+            [sys.executable, "-c", "import sys; sys.stderr.write('save boom\\n'); sys.exit(7)"],
+            [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        )
+        self.assertEqual(res_src_fail.returncode, 7)
+        self.assertIn("save boom", res_src_fail.stderr)
+
+        # IPv6 & wildcard URL formatting (P2-10)
+        self.assertEqual(format_http_url("::1", 8888, "/health"), "http://[::1]:8888/health")
+        self.assertEqual(format_http_url("::", 8888, "/health", for_local_probe=True), "http://[::1]:8888/health")
+        self.assertEqual(format_http_url("0.0.0.0", 8888, "/health", for_local_probe=True), "http://127.0.0.1:8888/health")
+
+    def test_posix_stop_script_under_real_bash_zsh_fish_tolerates_missing_and_fails_on_error(self) -> None:
+        # P0-08: real execution of build_posix_stop_script under every installed login shell (bash/zsh/fish)
+        not_found_script = build_posix_stop_script(
+            [sys.executable, "-c", "import sys; sys.stderr.write('Error: no such container: demo\\n'); sys.exit(1)"]
+        )
+        real_err_script = build_posix_stop_script(
+            [sys.executable, "-c", "import sys; sys.stderr.write('Error: permission denied\\n'); sys.exit(126)"]
+        )
+        tested = 0
+        for shell_name in ("bash", "zsh", "fish"):
+            shell_bin = shutil.which(shell_name)
+            if not shell_bin:
+                continue
+            tested += 1
+            p_ok = subprocess.run(
+                [shell_bin, "-c", "/bin/sh"],
+                input=not_found_script,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(p_ok.returncode, 0, f"{shell_name} should tolerate missing container: {p_ok.stderr}")
+
+            p_err = subprocess.run(
+                [shell_bin, "-c", "/bin/sh"],
+                input=real_err_script,
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            self.assertEqual(p_err.returncode, 126, f"{shell_name} must propagate real stop failure")
+            self.assertIn("permission denied", p_err.stderr)
+        self.assertGreaterEqual(tested, 1)
+
+        # evaluate_stop_results parity
+        ok_nf, errs_nf = evaluate_stop_results(
+            CommandResult(1, "", "Error: No container with name or ID foo found"),
+            CommandResult(1, "", "Error response from daemon: No such container: foo"),
+            worker="ops@198.51.100.11",
+        )
+        self.assertTrue(ok_nf, errs_nf)
+        ok_err, errs_err = evaluate_stop_results(
+            CommandResult(0, "foo\n", ""),
+            CommandResult(255, "", "ssh: connect to host 198.51.100.11 port 22: Connection refused"),
+            worker="ops@198.51.100.11",
+        )
+        self.assertFalse(ok_err)
+        self.assertTrue(any("Connection refused" in e for e in errs_err))
+
+    def test_config_env_example_matches_cluster_config_defaults_exactly(self) -> None:
+        # P1-11: verify scripts/config.env.example matches ClusterConfig() defaults 100%
+        example_cfg = ClusterConfig.load(ROOT / "scripts" / "config.env.example")
+        default_cfg = ClusterConfig()
+        self.assertEqual(example_cfg.to_dict(), default_cfg.to_dict())
+        self.assertEqual(example_cfg.validate(repo_root=ROOT), [])
+
+    def test_bash_start_and_stop_config_parity_validation_and_clean_spill_disable(self) -> None:
+        start_sh = str(ROOT / "scripts" / "start_1214.sh")
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+
+            # 1. Exact Python vs Bash parity with export, quotes, inline comments, booleans, SPILL_MIN_FREE_GIB, rep-guard, overrides
+            cfg_file = root / "parity.env"
+            cfg_file.write_text(
+                'export WORKER="ops@198.51.100.22" # inline comment\n'
+                "CONTAINER_RUNTIME=PODMAN\n"
+                "NVME_SPILL_GIB=512\n"
+                "SPILL_MIN_FREE_GIB=100\n"
+                "TF_DS_REP_GUARD=true\n"
+                "TF_DS_REP_GUARD_MIN_TOKENS=256\n"
+                "TF_DS_REP_GUARD_MIN_REPS=10\n"
+                "TF_DS_DENSE_V3=false # profile toggle override\n"
+                'TF_DS_ROUND_MS="21.60,22.00" # quoted value\n'
+                "TF_DS_R66_HEDGE=no\n",
+                encoding="utf-8",
+            )
+            res_ok = subprocess.run([start_sh, "--config", str(cfg_file), "--dry-run"], capture_output=True, text=True, check=False)
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            toks = shlex.split(res_ok.stdout, comments=True)
+            for want in (
+                "TF_DS_SPILL_MIN_FREE_GIB=100",
+                "--spill-min-free-gib",
+                "100",
+                "TF_DS_REP_GUARD=1",
+                "TF_DS_REP_GUARD_MIN_TOKENS=256",
+                "TF_DS_REP_GUARD_MIN_REPS=10",
+                "TF_DS_DENSE_V3=0",
+                "TF_DS_ROUND_MS=21.60,22.00",
+                "TF_DS_R66_HEDGE=0",
+            ):
+                self.assertIn(want, toks, f"Expected {want!r} in start_1214.sh dry-run output")
+
+            # 2. NVME_SPILL_GIB=0 clears ALL 16 SPILL_DISABLE_CLEAR_KEYS in start_1214.sh (P1-06)
+            cfg_zero = root / "zero.env"
+            ClusterConfig(nvme_spill_gib=0, tf_ds_rep_guard=False).save_env(cfg_zero)
+            res_zero = subprocess.run([start_sh, "--config", str(cfg_zero), "--dry-run"], capture_output=True, text=True, check=False)
+            self.assertEqual(res_zero.returncode, 0, res_zero.stderr)
+            toks_zero = shlex.split(res_zero.stdout, comments=True)
+            self.assertIn("TF_DS_SPILL_GIB=0", toks_zero)
+            for cleared in SPILL_DISABLE_CLEAR_KEYS:
+                self.assertFalse(
+                    any(t.startswith(f"{cleared}=") for t in toks_zero),
+                    f"start_1214.sh leaked residual spill key {cleared}",
+                )
+            self.assertFalse(any(t.startswith("TF_DS_REP_GUARD_MIN_TOKENS=") for t in toks_zero))
+            self.assertFalse(any(t.startswith("TF_DS_REP_GUARD_MIN_REPS=") for t in toks_zero))
+
+            # 3. Hard validation parity: every invalid config rejected by Python must also fail in start_1214.sh
+            invalid_cases = {
+                "spill_512_no_chunk": "NVME_SPILL_GIB=512\nTF_DS_SPILL_CHUNK_ENGINE=0\n",
+                "missing_env_profile": "ENV_PROFILE=engine/does-not-exist.example\n",
+                "runtime_conflict": "CONTAINER_RUNTIME=docker\nCONTAINER_CMD=/usr/bin/podman\n",
+                "worker_conflict": "WORKER=alice@198.51.100.11\nSSH_USER=bob\n",
+                "loop_depth_4": "LOOP_DEPTH=4\n",
+                "adapter_1017_case": "LOOP_ADAPTER_DIR=/srv/models/R5a_000300\n",
+                "bad_bool": "TF_DS_REP_GUARD=-5\n",
+            }
+            for name, content in invalid_cases.items():
+                p = root / f"{name}.env"
+                p.write_text(content, encoding="utf-8")
+                res = subprocess.run([start_sh, "--config", str(p), "--dry-run"], capture_output=True, text=True, check=False)
+                self.assertNotEqual(res.returncode, 0, f"start_1214.sh should reject {name}")
+
+    def test_bash_start_rollback_trap_custom_cmd_preservation_and_stop_error_propagation(self) -> None:
+        # P0-07 / P0-08 / P0-09: real execution of start_1214.sh and stop_1214.sh with fake container binary + ssh
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            log_file = root / "events.log"
+            key_file = root / "api-key"
+
+            # Fake custom container wrapper (opaque name -> allowed with CONTAINER_RUNTIME=podman)
+            fake_rt = bin_dir / "my-custom-rt"
+            fake_rt.write_text(
+                f"""#!/usr/bin/env bash
+printf 'LOCAL:%s\\n' "$*" >> {shlex.quote(str(log_file))}
+case "$1" in
+  image)
+    exit 0
+    ;;
+  rm)
+    if [[ "${{FAKE_LOCAL_RM_MODE:-ok}}" == "not_found" ]]; then
+      echo "Error: no such container: $3" >&2
+      exit 1
+    elif [[ "${{FAKE_LOCAL_RM_MODE:-ok}}" == "fail" ]]; then
+      echo "Error: permission denied removing container" >&2
+      exit 126
+    fi
+    exit 0
+    ;;
+  run)
+    if [[ "${{FAKE_RANK0_FAIL:-0}}" == "1" ]]; then
+      echo "rank0 simulated launch failure" >&2
+      exit 1
+    fi
+    echo "fake-head-cid"
+    exit 0
+    ;;
+  logs)
+    echo "fake-head-log-line"
+    exit 0
+    ;;
+  inspect)
+    echo "true"
+    exit 0
+    ;;
+esac
+exit 0
+""",
+                encoding="utf-8",
+            )
+            os.chmod(fake_rt, 0o755)
+
+            # Fake ssh capturing worker script stdin and simulating remote success/failure
+            fake_ssh = bin_dir / "ssh"
+            fake_ssh.write_text(
+                f"""#!/usr/bin/env bash
+script="$(cat)"
+printf 'SSH_SCRIPT:%s\\n' "$(printf '%s' "$script" | tr '\\n' ';')" >> {shlex.quote(str(log_file))}
+if [[ "$script" == *"rm -f"* ]]; then
+  if [[ "${{FAKE_REMOTE_RM_MODE:-ok}}" == "not_found" ]]; then
+    echo "Error: no such container" >&2
+    exit 1
+  elif [[ "${{FAKE_REMOTE_RM_MODE:-ok}}" == "ssh_fail" ]]; then
+    echo "ssh: Connection timed out" >&2
+    exit 255
+  fi
+fi
+if [[ "$script" == *"logs --tail"* ]]; then
+  echo "fake-worker-log-line"
+fi
+exit 0
+""",
+                encoding="utf-8",
+            )
+            os.chmod(fake_ssh, 0o755)
+
+            cfg_path = root / "config.env"
+            ClusterConfig(
+                ssh_user="ops",
+                worker_addr="198.51.100.11",
+                container_runtime="podman",
+                container_cmd=str(fake_rt),
+                api_key_file=str(key_file),
+                port=1,
+            ).save_env(cfg_path)
+
+            base_env = dict(os.environ)
+            base_env["PATH"] = f"{bin_dir}:{base_env.get('PATH', '')}"
+
+            # 1. stop_1214.sh tolerates "no such container" -> exit 0
+            env_nf = {**base_env, "FAKE_LOCAL_RM_MODE": "not_found", "FAKE_REMOTE_RM_MODE": "not_found"}
+            res_nf = subprocess.run(
+                [str(ROOT / "scripts" / "stop_1214.sh"), "--config", str(cfg_path)],
+                env=env_nf,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_nf.returncode, 0, res_nf.stderr)
+
+            # 2. stop_1214.sh propagates real SSH error -> exit 1 (P0-08)
+            env_ssh_err = {**base_env, "FAKE_REMOTE_RM_MODE": "ssh_fail"}
+            res_ssh_err = subprocess.run(
+                [str(ROOT / "scripts" / "stop_1214.sh"), "--config", str(cfg_path)],
+                env=env_ssh_err,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_ssh_err.returncode, 0)
+            self.assertIn("Connection timed out", res_ssh_err.stderr)
+
+            # 3. start_1214.sh Rank-0 failure preserves custom CONTAINER_CMD in pre-stop AND rolls back Rank 1 + dumps worker logs (P0-07 / P0-09)
+            log_file.write_text("", encoding="utf-8")
+            env_r0 = {**base_env, "FAKE_RANK0_FAIL": "1"}
+            res_r0 = subprocess.run(
+                [str(ROOT / "scripts" / "start_1214.sh"), "--config", str(cfg_path)],
+                env=env_r0,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_r0.returncode, 0)
+            events = log_file.read_text(encoding="utf-8")
+            self.assertIn("LOCAL:rm -f tensorfold-dsv41-1214", events)  # custom CONTAINER_CMD used in pre-stop!
+            self.assertGreaterEqual(events.count("rm -f 'tensorfold-dsv41-1214'"), 2)  # pre-stop + rollback on worker
+            self.assertIn("fake-worker-log-line", res_r0.stderr)
+            self.assertTrue(key_file.is_file())
+            self.assertEqual(stat.S_IMODE(key_file.stat().st_mode), 0o600)
+
+            # 4. start_1214.sh /health timeout rolls back BOTH head and worker and dumps BOTH logs (P0-07)
+            log_file.write_text("", encoding="utf-8")
+            env_to = {**base_env, "START_HEALTH_TIMEOUT_S": "1", "START_HEALTH_POLL_S": "1"}
+            res_to = subprocess.run(
+                [str(ROOT / "scripts" / "start_1214.sh"), "--config", str(cfg_path)],
+                env=env_to,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_to.returncode, 0)
+            self.assertIn("timed out waiting", res_to.stderr)
+            self.assertIn("fake-head-log-line", res_to.stderr)
+            self.assertIn("fake-worker-log-line", res_to.stderr)
+            events_to = log_file.read_text(encoding="utf-8")
+            self.assertGreaterEqual(events_to.count("LOCAL:rm -f tensorfold-dsv41-1214"), 2)  # pre-stop + rollback
+            self.assertGreaterEqual(events_to.count("rm -f 'tensorfold-dsv41-1214'"), 2)
+
+            # 5. engine/build_engine.sh worker streaming vs --local-only --dry-run (P0-01)
+            res_be_push = subprocess.run(
+                [str(ROOT / "engine" / "build_engine.sh"), "--config", str(cfg_path), "--runtime", "podman", "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_be_push.returncode, 0, res_be_push.stderr)
+            self.assertIn("save", res_be_push.stdout)
+            self.assertIn("load", res_be_push.stdout)
+
+            res_be_local = subprocess.run(
+                [str(ROOT / "engine" / "build_engine.sh"), "--config", str(cfg_path), "--local-only", "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_be_local.returncode, 0, res_be_local.stderr)
+            self.assertNotIn(" load", res_be_local.stdout)
 
 
 if __name__ == "__main__":

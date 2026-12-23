@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import json
+import socket
+import subprocess
 import sys
+import tempfile
 import unittest
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -396,6 +399,237 @@ class SparkDoctorTests(unittest.TestCase):
 
         script = build_node_collector_script(ClusterConfig(), resolve_runtime("podman"), is_worker=False)
         self.assertNotIn("/tmp/", script)
+
+    def test_doctor_certified_baseline_drift_json_and_human_output(self) -> None:
+        cfg = ClusterConfig()
+        head = _healthy_snapshot("head", runtime_flavor="podman", ip="198.51.100.10")
+        head.runtime_version = "podman version 4.9.3"
+        head.python_version = "3.12.3"
+        head.huggingface_hub_version = "0.35.0"
+        head.python_tooling_probed = True
+        head.engine_image_present = True
+        head.engine_image_name = cfg.image
+
+        worker = _healthy_snapshot("worker", runtime_flavor="podman", ip="198.51.100.11")
+        worker.runtime_version = "podman version 4.9.3"
+        worker.python_version = "3.12.3"
+        worker.huggingface_hub_version = "0.35.0"
+        worker.python_tooling_probed = True
+        worker.engine_image_present = True
+        worker.engine_image_name = cfg.image
+
+        rep_exact = evaluate_doctor(
+            cfg,
+            head,
+            worker=worker,
+            ssh_probe=SshProbeResult(ok=True, worker=cfg.worker, login_shell="/usr/bin/fish", sentinel_matched=True),
+            peer_ping=(True, "0.12 ms"),
+            port_probe=PortProbeResult(host="127.0.0.1", port=8888, available=True),
+            repo_root=ROOT,
+        )
+        self.assertEqual(rep_exact.overall_status, STATUS_PASS)
+        self.assertEqual(_check_map(rep_exact)[("cluster", "cluster.certified_baseline")].status, STATUS_PASS)
+        self.assertEqual(_check_map(rep_exact)[("head", "runtime.engine_image")].status, STATUS_PASS)
+        self.assertEqual(_check_map(rep_exact)[("worker", "runtime.engine_image")].status, STATUS_PASS)
+        self.assertEqual(_check_map(rep_exact)[("cluster", "config.env_profile")].status, STATUS_PASS)
+        parsed = json.loads(rep_exact.to_json())
+        self.assertEqual(parsed["certified_baseline"]["release_id"], "v1214-spark-rc2.9")
+        self.assertEqual(parsed["drift"]["drifted_fields"], [])
+
+        # Introduce non-blocking drift (unlocked 3003 MHz P0 clocks -> INFO; Worker missing image -> WARN with --push-only; old huggingface_hub -> WARN)
+        head.gpu_clock_current_mhz = 3003
+        head.gpu_clock_max_mhz = 3003
+        worker.gpu_clock_current_mhz = 3003
+        worker.gpu_clock_max_mhz = 3003
+        worker.engine_image_present = False
+        head.huggingface_hub_version = "0.24.0"
+        rep_drift = evaluate_doctor(
+            cfg,
+            head,
+            worker=worker,
+            ssh_probe=SshProbeResult(ok=True, worker=cfg.worker, login_shell="/usr/bin/zsh", sentinel_matched=True),
+            peer_ping=(True, "0.12 ms"),
+            port_probe=PortProbeResult(host="127.0.0.1", port=8888, available=True),
+            repo_root=ROOT,
+        )
+        cm = _check_map(rep_drift)
+        self.assertEqual(cm[("worker", "runtime.engine_image")].status, STATUS_WARN)
+        self.assertIn("--push-only", cm[("worker", "runtime.engine_image")].remediation)
+        self.assertEqual(cm[("head", "host.python_tooling")].status, STATUS_WARN)
+        self.assertEqual(cm[("cluster", "cluster.certified_baseline")].status, STATUS_WARN)
+        self.assertEqual(rep_drift.exit_code, EXIT_OK)
+        text = format_doctor_report(rep_drift)
+        self.assertIn("Certified Baseline Drift", text)
+        self.assertIn("gpu.clock_cap", text)
+        self.assertIn("python.huggingface_hub", text)
+
+        # Missing ENV_PROFILE and Python < 3.10 are hard FAIL blockers
+        cfg_bad_prof = ClusterConfig(env_profile="engine/missing-profile.example")
+        head.python_version = "3.9.18"
+        rep_fail = evaluate_doctor(cfg_bad_prof, head, skip_worker=True, repo_root=ROOT)
+        cm_fail = _check_map(rep_fail)
+        self.assertEqual(cm_fail[("cluster", "config.env_profile")].status, STATUS_FAIL)
+        self.assertEqual(cm_fail[("head", "host.python_tooling")].status, STATUS_FAIL)
+        self.assertEqual(rep_fail.exit_code, EXIT_FAIL)
+
+    def test_independent_per_node_runtime_probing_detects_head_worker_skew(self) -> None:
+        # P1-02: under CONTAINER_RUNTIME=auto, worker collector probes worker runtime independently
+        head_out = (
+            SAMPLE_COLLECTOR_OUTPUT
+            + "===RUNTIME_FLAVOR===\npodman\n===RUNTIME_EXECUTABLE===\npodman\n"
+            + "===ENGINE_IMAGE===\nIMAGE=localhost/tensorfold-dsv41:v1214-spark-rc2.9\nPRESENT=yes\n"
+            + "===PYTHON_TOOLING===\nPYTHON=Python 3.12.3\nHUGGINGFACE_HUB=0.35.0\n"
+        )
+        worker_out = (
+            SAMPLE_COLLECTOR_OUTPUT.replace("198.51.100.10/24", "198.51.100.11/24")
+            .replace("podman version 5.2.1", "Docker version 29.6.2")
+            .replace("rootless: true", "Runtimes: nvidia runc")
+            + "===RUNTIME_FLAVOR===\ndocker\n===RUNTIME_EXECUTABLE===\ndocker\n"
+            + "===ENGINE_IMAGE===\nIMAGE=localhost/tensorfold-dsv41:v1214-spark-rc2.9\nPRESENT=no\n"
+            + "===PYTHON_TOOLING===\nPYTHON=Python 3.12.3\nHUGGINGFACE_HUB=\n"
+        )
+        runner = FakeDoctorRunner(head_out=head_out, worker_out=worker_out, worker_shell="/usr/bin/fish")
+        cfg = ClusterConfig(container_runtime="auto")
+        report = run_doctor(
+            cfg,
+            runner=runner,
+            port_probe_fn=lambda h, p: PortProbeResult(host=h, port=p, available=True),
+            repo_root=ROOT,
+        )
+        cm = _check_map(report)
+        self.assertEqual(cm[("cluster", "cluster.version_parity")].status, STATUS_WARN)
+        self.assertIn("runtime head=podman vs worker=docker", cm[("cluster", "cluster.version_parity")].summary)
+        self.assertEqual(cm[("worker", "runtime.engine_image")].status, STATUS_WARN)
+        self.assertIn("--push-only", cm[("worker", "runtime.engine_image")].remediation)
+        # Worker collector script under auto must probe worker's own podman/docker, not hardcode head's flavor
+        worker_scripts = [stdin for argv, stdin in runner.calls if argv and argv[0] == "ssh" and stdin and "===STORAGE===" in stdin]
+        self.assertEqual(len(worker_scripts), 1)
+        self.assertIn("command -v podman", worker_scripts[0])
+        self.assertIn("command -v docker", worker_scripts[0])
+
+    def test_collector_storage_uses_du_skl_for_symlinks_tables_dir_and_dedup(self) -> None:
+        # P1-02: real /bin/sh execution of collector storage section against symlinked dirs + tfq3_tables_dir
+        from spark_setup.doctor import build_node_collector_script
+        from spark_setup.runtime import resolve_runtime
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pack = root / "pack"
+            for sub in ("tfpw", "tables", "kit", "dense-overlay", "rank-cache"):
+                (pack / sub).mkdir(parents=True)
+            # Put 2 MiB across tfpw + tables (each 1 MiB)
+            (pack / "tfpw" / "shard.fp8.tffpw").write_bytes(b"\x00" * (1024 * 1024))
+            (pack / "tables" / "pw_fp8_tables.bin").write_bytes(b"\x00" * (1024 * 1024))
+
+            cfg = ClusterConfig(nvme_spill_gib=0)
+            cfg.apply_model_root(str(root / "models"))
+            (root / "models").mkdir()
+            (root / "models" / "dsv41-1214-tfpw").symlink_to(pack / "tfpw")
+            (root / "models" / "dsv41-1214-tables").symlink_to(pack / "tables")
+            (root / "models" / "dsv41-1214-kit").symlink_to(pack / "kit")
+            (root / "models" / "dsv41-1214-dense-overlay").symlink_to(pack / "dense-overlay")
+            # Intentionally point rank-cache symlink to same physical dir as tfpw to test physical-path dedup
+            (root / "models" / "dsv41-1214-rank-cache").symlink_to(pack / "tfpw")
+
+            script = build_node_collector_script(cfg, resolve_runtime("podman"), is_worker=False)
+            self.assertIn("du -skL", script)
+            self.assertIn(cfg.tfq3_tables_dir, script)
+            storage_snippet = "set -u\n" + script.split('echo "===STORAGE==="', 1)[1].split('echo "===PYTHON_TOOLING==="', 1)[0]
+            proc = subprocess.run(["/bin/sh"], input=storage_snippet, capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            kv = dict(ln.split("=", 1) for ln in proc.stdout.splitlines() if "=" in ln)
+            staged_kb = int(kv["STAGED_KB"])
+            # Must credit symlinked tfpw + tables (~2048 KiB) and NOT double-count duplicate symlink (~3072 KiB)
+            self.assertGreaterEqual(staged_kb, 2000)
+            self.assertLess(staged_kb, 2800)
+
+    def test_probe_local_port_ipv6_and_wildcard_hosts(self) -> None:
+        from spark_setup.doctor import probe_local_port
+
+        # Bind an ephemeral IPv4 socket on 127.0.0.1 and confirm wildcard 0.0.0.0 detects it busy
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as srv:
+            srv.bind(("127.0.0.1", 0))
+            srv.listen(8)
+            busy_port = srv.getsockname()[1]
+            res_wild = probe_local_port("0.0.0.0", busy_port)
+            self.assertFalse(res_wild.available)
+            self.assertFalse(res_wild.health_ok)
+
+        # If IPv6 loopback is supported on this host, verify :: and [::1] probing works without AF_INET errors
+        try:
+            with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as srv6:
+                srv6.bind(("::1", 0))
+                srv6.listen(8)
+                port6 = srv6.getsockname()[1]
+                res6 = probe_local_port("[::1]", port6)
+                self.assertFalse(res6.available)
+                res_wild6 = probe_local_port("::", port6)
+                self.assertFalse(res_wild6.available)
+        except OSError:
+            pass
+
+    def test_indented_yaml_and_large_json_cdi_specs_and_gb10_p0_clock_cap(self) -> None:
+        # Regression test for real live DGX Spark CDI YAML/JSON layouts and GB10 2190/3003 MHz P0 clock cap
+        from spark_setup.doctor import build_node_collector_script
+        from spark_setup.runtime import resolve_runtime
+
+        with tempfile.TemporaryDirectory() as td:
+            cdi_dir = Path(td)
+            yaml_spec = cdi_dir / "nvidia.yaml"
+            yaml_spec.write_text(
+                "---\n"
+                "cdiVersion: 0.7.0\n"
+                "kind: nvidia.com/gpu\n"
+                "devices:\n"
+                '    - name: "0"\n'
+                "    - name: GPU-deadbeef\n"
+                "    - name: all\n",
+                encoding="utf-8",
+            )
+            # 30 KB+ JSON CDI spec where devices appear well past line 40
+            json_spec = cdi_dir / "compat.json"
+            big_env = [f"PAD_{i}=value_{i}" for i in range(600)]
+            json_spec.write_text(
+                json.dumps(
+                    {
+                        "cdiVersion": "0.6.0",
+                        "kind": "example.com/compat-gpu",
+                        "containerEdits": {"env": big_env},
+                        "devices": [{"name": "0"}, {"name": "all"}],
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+
+            script = build_node_collector_script(ClusterConfig(), resolve_runtime("podman"), is_worker=False)
+            cdi_block = script.split('echo "===CDI_SPECS==="', 1)[1].split('echo "===MEMLOCK_HARD==="', 1)[0]
+            # Point the loop at our temp CDI directory and execute under real /bin/sh
+            patched = "set -u\necho '===CDI_SPECS==='\n" + cdi_block.replace(
+                "/etc/cdi/*.yaml /etc/cdi/*.yml /etc/cdi/*.json /var/run/cdi/*.yaml /var/run/cdi/*.yml /var/run/cdi/*.json",
+                f"{cdi_dir}/*.yaml {cdi_dir}/*.json",
+            )
+            proc = subprocess.run(["/bin/sh"], input=patched, capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            snap = parse_node_snapshot(proc.stdout, node="head", runtime_flavor="podman")
+            by_kind = {s["kind"]: s for s in snap.cdi_specs}
+            self.assertIn("nvidia.com/gpu", by_kind)
+            self.assertEqual(by_kind["nvidia.com/gpu"]["cdi_version"], "0.7.0")
+            self.assertIn("all", by_kind["nvidia.com/gpu"]["devices"])
+            self.assertIn("example.com/compat-gpu", by_kind)
+            self.assertEqual(by_kind["example.com/compat-gpu"]["cdi_version"], "0.6.0")
+            self.assertIn("all", by_kind["example.com/compat-gpu"]["devices"])
+
+        # GB10 active P0 2190/3003 MHz matches certified 2200 MHz cap without false INFO drift
+        cfg = ClusterConfig()
+        head = _healthy_snapshot("head", runtime_flavor="podman")
+        head.runtime_version = "podman version 4.9.3"
+        head.gpu_clock_current_mhz = 2190
+        head.gpu_clock_max_mhz = 3003
+        head.gpu_pstate = "P0"
+        rep = evaluate_doctor(cfg, head, skip_worker=True, repo_root=ROOT)
+        drift_by_field = {it["field"]: it for it in rep.drift["items"]}
+        self.assertEqual(drift_by_field["gpu.clock_cap"]["status"], "MATCH")
 
 
 if __name__ == "__main__":

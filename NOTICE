@@ -18,7 +18,7 @@ This repository includes and modifies components derived from:
 
 3. ExLlamaV3 (turboderp) codebook & trellis specification
    Used for EXL3 mul1 encoding on the ~9.2 GiB/rank active dense attention projections, indexer,
-   layers.{1,14}.engram.wkv (overlay/exl3_mul1_k5.cu), lm_head, and L20-L22.
+   layers.{1,14}.engram.wkv (K=5 mul1), lm_head, and L20-L22.
 
 4. DeepSeek-V4.1-Flash-1214 model weights
    Base model weights and 189.1 GiB Engram tables (shards 47-48) are distributed separately

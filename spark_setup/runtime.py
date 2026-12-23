@@ -1,13 +1,31 @@
 """Podman-default + Docker-optional container command builders and lifecycle helpers."""
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .config import ClusterConfig, parse_env_file
-from .ssh import CommandResult, CommandRunner, build_posix_exec_script, run_remote_posix
+from .config import (
+    ClusterConfig,
+    infer_runtime_flavor_from_cmd,
+    normalize_env_override_value,
+    parse_env_file,
+    resolve_env_profile_path,
+    validate_runtime_pair,
+)
+from .defaults import SPILL_DISABLE_CLEAR_KEYS
+from .ssh import (
+    CommandResult,
+    CommandRunner,
+    build_posix_exec_script,
+    build_ssh_raw_argv,
+    posix_join,
+    posix_quote,
+    run_remote_posix,
+    run_stream_pipeline,
+)
 
 
 @dataclass(frozen=True)
@@ -18,19 +36,73 @@ class ResolvedRuntime:
     executable: str
 
 
+@dataclass(frozen=True)
+class ImageTransferSpec:
+    """Structured Head->Worker container image transfer pipeline."""
+
+    image_tag: str
+    worker: str
+    save_argv: tuple[str, ...]
+    load_ssh_argv: tuple[str, ...]
+    pipeline_display: str
+
+
+@dataclass(frozen=True)
+class ImageCheckResult:
+    """Result of checking whether a container image exists on Head or Worker."""
+
+    node: str
+    image: str
+    present: bool
+    ssh_ok: bool = True
+    runtime_ok: bool = True
+    detail: str = ""
+
+
+def format_http_url(host: str, port: int, path: str = "", *, for_local_probe: bool = False) -> str:
+    """Build an IPv6- and wildcard-safe HTTP URL (brackets IPv6 literals cleanly)."""
+    h = host.strip()
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1]
+    if for_local_probe:
+        if h == "0.0.0.0":
+            h = "127.0.0.1"
+        elif h == "::":
+            h = "::1"
+    if ":" in h:
+        h = f"[{h}]"
+    return f"http://{h}:{port}{path}"
+
+
 def resolve_runtime(
     requested: str = "podman",
     *,
     explicit_cmd: str = "",
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> ResolvedRuntime:
-    """Resolve runtime with Podman as default and Docker as first-class optional."""
+    """Resolve runtime with unified Podman-default / Docker-optional contract.
+
+    Enforces ``validate_runtime_pair`` so contradictory ``CONTAINER_RUNTIME`` +
+    ``CONTAINER_CMD`` combinations (or commands containing whitespace) fail fast.
+    """
+    err = validate_runtime_pair(requested, explicit_cmd)
+    if err:
+        raise ValueError(err)
+
     req = requested.strip().lower()
-    if req not in ("podman", "docker", "auto"):
-        raise ValueError(f"Unsupported container runtime {requested!r}; expected podman, docker, or auto.")
-    if explicit_cmd:
-        flavor = req if req in ("podman", "docker") else ("docker" if "docker" in Path(explicit_cmd).name.lower() else "podman")
-        return ResolvedRuntime(flavor=flavor, executable=explicit_cmd)
+    cmd = explicit_cmd.strip()
+    if cmd:
+        if req in ("podman", "docker"):
+            return ResolvedRuntime(flavor=req, executable=cmd)
+        inferred = infer_runtime_flavor_from_cmd(cmd)
+        if inferred is not None:
+            return ResolvedRuntime(flavor=inferred, executable=cmd)
+        if which_fn("podman"):
+            return ResolvedRuntime(flavor="podman", executable=cmd)
+        if which_fn("docker"):
+            return ResolvedRuntime(flavor="docker", executable=cmd)
+        return ResolvedRuntime(flavor="podman", executable=cmd)
+
     if req == "auto":
         if which_fn("podman"):
             return ResolvedRuntime(flavor="podman", executable="podman")
@@ -72,6 +144,25 @@ def build_common_container_flags(cfg: ClusterConfig, runtime: ResolvedRuntime) -
     ]
 
 
+def load_env_profile_map(
+    cfg: ClusterConfig,
+    *,
+    repo_root: Path | None = None,
+) -> tuple[Path | None, dict[str, str]]:
+    """Resolve and parse ``cfg.env_profile``; fails fast if configured and missing/unreadable."""
+    if not cfg.env_profile or not cfg.env_profile.strip():
+        return None, {}
+    prof_path = resolve_env_profile_path(cfg.env_profile, repo_root=repo_root)
+    if prof_path is None or not prof_path.is_file() or not os.access(prof_path, os.R_OK):
+        raise FileNotFoundError(
+            f"ENV_PROFILE is missing or unreadable: {prof_path or cfg.env_profile} "
+            "(refusing silent launch without verified production profile)."
+        )
+    if cfg.mode == "exl3":
+        return prof_path, {}
+    return prof_path, parse_env_file(prof_path)
+
+
 def build_serving_env_map(
     cfg: ClusterConfig,
     *,
@@ -80,13 +171,9 @@ def build_serving_env_map(
     """Merge base env profile + verified v1214-spark-rc2.9 serving overrides."""
     env: dict[str, str] = {}
 
-    # 1. Load checked-in env profile if available (for Direct-FP8 modes)
-    if cfg.mode != "exl3" and repo_root is not None and cfg.env_profile:
-        prof_path = Path(cfg.env_profile)
-        if not prof_path.is_absolute():
-            prof_path = repo_root / prof_path
-        if prof_path.is_file():
-            env.update(parse_env_file(prof_path))
+    # 1. Fail-fast ENV_PROFILE loading (never silently drop the production profile)
+    _, profile_vars = load_env_profile_map(cfg, repo_root=repo_root)
+    env.update(profile_vars)
 
     # 2. Core RDMA, NCCL, and v1214-spark-rc2.9 serving pool env vars
     env.update(
@@ -103,6 +190,7 @@ def build_serving_env_map(
             "TF_DS_RDMA_CPUS": "0",
             "TF_DS_REPLAY_FLOOR": "1",
             "TF_DS_STREAMS": str(cfg.streams),
+            "TF_DS_TREE_MAX_STREAMS": str(cfg.streams),
             "TF_DS_POOL": str(cfg.kv_pool_tokens),
             "TF_DS_WINDOW": str(cfg.context_tokens),
             "TF_DS_KV_SHARD": "0",
@@ -148,6 +236,13 @@ def build_serving_env_map(
         }
     )
 
+    if cfg.tf_ds_rep_guard:
+        env["TF_DS_REP_GUARD_MIN_TOKENS"] = str(cfg.tf_ds_rep_guard_min_tokens)
+        env["TF_DS_REP_GUARD_MIN_REPS"] = str(cfg.tf_ds_rep_guard_min_reps)
+    else:
+        env.pop("TF_DS_REP_GUARD_MIN_TOKENS", None)
+        env.pop("TF_DS_REP_GUARD_MIN_REPS", None)
+
     # 2b. Verified v1214-spark-rc2.4 UMA memory reclaim (NCCL shmem trim + glibc malloc arena cap)
     if cfg.engine_nccl_trim:
         env.setdefault("NCCL_MAX_NCHANNELS", "4")
@@ -176,7 +271,7 @@ def build_serving_env_map(
 
     # 4. Lossless MoE routing (top_p=1.0 default: omit TF_DS_EXPERT_TOPP so exact top-6 routing holds)
     if cfg.moe_top_p < 1.0:
-        env["TF_DS_EXPERT_TOPP"] = f"{cfg.moe_top_p:.4f}".rstrip("0").rstrip(".")
+        env["TF_DS_EXPERT_TOPP"] = format(cfg.moe_top_p, ".12g")
     else:
         env.pop("TF_DS_EXPERT_TOPP", None)
 
@@ -202,8 +297,13 @@ def build_serving_env_map(
                 "TF_DS_SPILL_CHUNK_COMPACT": "1" if cfg.tf_ds_spill_chunk_compact else "0",
             }
         )
+        if cfg.spill_min_free_gib is not None:
+            env["TF_DS_SPILL_MIN_FREE_GIB"] = str(cfg.spill_min_free_gib)
+        else:
+            env.pop("TF_DS_SPILL_MIN_FREE_GIB", None)
     else:
-        env.pop("TF_DS_SPILL_DIR", None)
+        for k in SPILL_DISABLE_CLEAR_KEYS:
+            env.pop(k, None)
         env["TF_DS_SPILL_GIB"] = "0"
 
     # 6. Optional LiteTree-DSpark tree rescorer (adapters/litetree_dspark_v1.bin)
@@ -262,13 +362,24 @@ def build_serving_env_map(
         ):
             env.pop(k, None)
 
-    # 8. Optional spark-attic (GB10 display carveout)
+    # 8. Optional GB10 display-memory carveout (TF_CUDA_CARVEOUT=1)
     if cfg.enable_carveout:
         env["TF_CUDA_CARVEOUT"] = "1"
         env["TF_CUDA_CARVEOUT_MIB"] = str(cfg.carveout_mib)
         env["TF_DRM_CARD"] = cfg.drm_card
     else:
         env.pop("TF_CUDA_CARVEOUT", None)
+
+    # 9. Additional profile overrides from scripts/config.env (TF_*, NCCL_*, MALLOC_*)
+    if cfg.env_overrides:
+        for k, v in cfg.env_overrides.items():
+            env[k] = normalize_env_override_value(k, v)
+
+    # Re-enforce clean spill disable invariants if NVME_SPILL_GIB=0
+    if cfg.nvme_spill_gib == 0:
+        for k in SPILL_DISABLE_CLEAR_KEYS:
+            env.pop(k, None)
+        env["TF_DS_SPILL_GIB"] = "0"
 
     return env
 
@@ -288,6 +399,44 @@ def _extra_weight_mounts(cfg: ClusterConfig) -> list[str]:
         mounts.extend(["-v", f"{cfg.litetree_path}:/litetree/litetree_dspark_v1.bin:ro"])
     if cfg.experimental_looping and cfg.loop_depth >= 2 and cfg.loop_adapter_dir:
         mounts.extend(["-v", f"{cfg.loop_adapter_dir}:/loop-adapter:ro"])
+    return mounts
+
+
+def list_container_mounts(cfg: ClusterConfig, *, node: str, api_key_host_path: str | None = None) -> list[str]:
+    """Return human/JSON list of bind mount specs for Head (rank 0) or Worker (rank 1)."""
+    mounts: list[str] = []
+    if cfg.mode != "exl3":
+        mounts.append(f"{cfg.tfq3_tables_dir}:/tfq3:ro")
+        mounts.append(f"{cfg.tffpw_dir}:{cfg.tfpw_container_mount}:ro")
+    if cfg.litetree_path:
+        mounts.append(f"{cfg.litetree_path}:/litetree/litetree_dspark_v1.bin:ro")
+    if cfg.experimental_looping and cfg.loop_depth >= 2 and cfg.loop_adapter_dir:
+        mounts.append(f"{cfg.loop_adapter_dir}:/loop-adapter:ro")
+
+    if node == "head":
+        key_path = api_key_host_path or str(cfg.expanded_api_key_file())
+        mounts.extend(
+            [
+                f"{cfg.r0_model_dir}:/model:ro",
+                f"{cfg.r0_rank_cache_dir}:/rank-cache:ro",
+                f"{cfg.r0_engram_dir}:/engram:ro",
+                f"{cfg.r0_kit_dir}:/kit:ro",
+                f"{key_path}:/run/secrets/tensorfold-api-key:ro",
+            ]
+        )
+        if cfg.nvme_spill_gib > 0:
+            mounts.append(f"{cfg.r0_spill_dir}:/spill:rw")
+    else:
+        mounts.extend(
+            [
+                f"{cfg.r1_model_dir}:/model:ro",
+                f"{cfg.r1_rank_cache_dir}:/rank-cache:ro",
+                f"{cfg.r1_engram_dir}:/engram:ro",
+                f"{cfg.r1_kit_dir}:/kit:ro",
+            ]
+        )
+        if cfg.nvme_spill_gib > 0:
+            mounts.append(f"{cfg.r1_spill_dir}:/spill:rw")
     return mounts
 
 
@@ -361,6 +510,8 @@ def build_rank1_run_argv(
     )
     if cfg.nvme_spill_gib > 0:
         argv.extend(["--spill-min-tokens", str(cfg.spill_min_tokens)])
+        if cfg.spill_min_free_gib is not None:
+            argv.extend(["--spill-min-free-gib", str(cfg.spill_min_free_gib)])
     return argv
 
 
@@ -460,12 +611,220 @@ def build_rank0_run_argv(
                 str(cfg.spill_min_tokens),
             ]
         )
+        if cfg.spill_min_free_gib is not None:
+            argv.extend(["--spill-min-free-gib", str(cfg.spill_min_free_gib)])
     return argv
 
 
 def build_stop_argv(cfg: ClusterConfig, runtime: ResolvedRuntime) -> list[str]:
     """Build container teardown command."""
     return [runtime.executable, "rm", "-f", cfg.container_name]
+
+
+def build_posix_stop_script(stop_argv: list[str]) -> str:
+    """Build a POSIX /bin/sh stop script that tolerates missing containers but propagates real errors."""
+    cmd = posix_join(stop_argv)
+    return (
+        "set -u\n"
+        f"out=$({cmd} </dev/null 2>&1)\n"
+        "rc=$?\n"
+        "if [ \"$rc\" -eq 0 ]; then\n"
+        "  [ -n \"$out\" ] && printf '%s\\n' \"$out\"\n"
+        "  exit 0\n"
+        "fi\n"
+        "case \"$out\" in\n"
+        "  *[Nn]o\\ such\\ container*|*[Nn]o\\ container\\ with\\ name\\ or\\ ID*|*[Cc]ontainer\\ not\\ found*|*[Nn]o\\ containers\\ found*)\n"
+        "    exit 0\n"
+        "    ;;\n"
+        "esac\n"
+        "printf '%s\\n' \"$out\" >&2\n"
+        "exit \"$rc\"\n"
+    )
+
+
+def is_container_not_found(res: CommandResult) -> bool:
+    """Return True if a non-zero container `rm` failure indicates only that the container does not exist."""
+    if res.returncode == 0:
+        return False
+    if res.returncode == 127:
+        return False
+    text = f"{res.stderr}\n{res.stdout}".lower()
+    if any(bad in text for bad in ("command not found", "permission denied", "cannot connect", "connection refused")):
+        return False
+    return any(
+        marker in text
+        for marker in (
+            "no such container",
+            "no container with name or id",
+            "container not found",
+            "no containers found",
+        )
+    )
+
+
+def evaluate_stop_results(
+    local_res: CommandResult | None,
+    remote_res: CommandResult | None,
+    *,
+    worker: str = "",
+    skip_worker: bool = False,
+) -> tuple[bool, list[str]]:
+    """Evaluate local and remote stop results, tolerating missing containers but surfacing real errors."""
+    errors: list[str] = []
+    if local_res is not None and local_res.returncode != 0 and not is_container_not_found(local_res):
+        detail = (local_res.stderr or local_res.stdout or f"exit code {local_res.returncode}").strip()
+        errors.append(f"head container stop failed: {detail}")
+    if not skip_worker and remote_res is not None and remote_res.returncode != 0 and not is_container_not_found(remote_res):
+        detail = (remote_res.stderr or remote_res.stdout or f"exit code {remote_res.returncode}").strip()
+        target = f" ({worker})" if worker else ""
+        errors.append(f"worker{target} container stop failed: {detail}")
+    return len(errors) == 0, errors
+
+
+def build_image_inspect_argv(runtime: ResolvedRuntime, image: str) -> list[str]:
+    """Build container image inspect argv."""
+    return [runtime.executable, "image", "inspect", image]
+
+
+def check_image_present_local(
+    runtime: ResolvedRuntime,
+    image: str,
+    runner: CommandRunner,
+    *,
+    timeout: float = 15.0,
+) -> ImageCheckResult:
+    """Check whether ``image`` exists in the local container image store."""
+    res = runner.run(build_image_inspect_argv(runtime, image), timeout=timeout)
+    if res.returncode == 0:
+        return ImageCheckResult(node="head", image=image, present=True, detail="present")
+    if res.returncode == 127:
+        return ImageCheckResult(
+            node="head",
+            image=image,
+            present=False,
+            runtime_ok=False,
+            detail=(res.stderr or f"{runtime.executable} not found").strip(),
+        )
+    return ImageCheckResult(
+        node="head",
+        image=image,
+        present=False,
+        detail=(res.stderr or res.stdout or f"image inspect exited {res.returncode}").strip(),
+    )
+
+
+def check_image_present_remote(
+    runtime: ResolvedRuntime,
+    worker: str,
+    image: str,
+    runner: CommandRunner,
+    *,
+    worker_runtime_cmd: str | None = None,
+    timeout: float = 20.0,
+) -> ImageCheckResult:
+    """Check whether ``image`` exists in the Worker container image store over shell-agnostic SSH."""
+    rt_cmd = (worker_runtime_cmd or runtime.executable).strip()
+    script = (
+        "set -u\n"
+        f"RT={posix_quote(rt_cmd)}\n"
+        "if ! command -v \"$RT\" >/dev/null 2>&1; then\n"
+        "  echo \"IMAGE_STATE=no_runtime\"\n"
+        "  exit 0\n"
+        "fi\n"
+        f"if \"$RT\" image inspect {posix_quote(image)} >/dev/null 2>&1; then\n"
+        "  echo \"IMAGE_STATE=present\"\n"
+        "else\n"
+        "  echo \"IMAGE_STATE=missing\"\n"
+        "fi\n"
+    )
+    res = run_remote_posix(runner, worker, script, timeout=timeout)
+    if res.returncode != 0:
+        return ImageCheckResult(
+            node="worker",
+            image=image,
+            present=False,
+            ssh_ok=False,
+            detail=(res.stderr or res.stdout or f"ssh exited {res.returncode}").strip(),
+        )
+    out = res.stdout.strip()
+    if "IMAGE_STATE=no_runtime" in out:
+        return ImageCheckResult(
+            node="worker",
+            image=image,
+            present=False,
+            runtime_ok=False,
+            detail=f"container runtime '{rt_cmd}' not found on {worker}",
+        )
+    if "IMAGE_STATE=missing" in out:
+        return ImageCheckResult(
+            node="worker",
+            image=image,
+            present=False,
+            detail=f"image '{image}' not found on {worker}",
+        )
+    return ImageCheckResult(node="worker", image=image, present=True, detail="present")
+
+
+def build_image_transfer_spec(
+    runtime: ResolvedRuntime,
+    *,
+    image_tag: str,
+    worker: str,
+    worker_runtime_cmd: str | None = None,
+    connect_timeout: int = 10,
+) -> ImageTransferSpec:
+    """Build shell-agnostic Head->Worker streaming image transfer pipeline spec."""
+    save_argv = (runtime.executable, "save", image_tag)
+    remote_cmd = (worker_runtime_cmd or runtime.executable).strip()
+    load_ssh_argv = tuple(build_ssh_raw_argv(worker, [remote_cmd, "load"], connect_timeout=connect_timeout))
+    pipeline_display = f"{posix_join(save_argv)} | {posix_join(load_ssh_argv)}"
+    return ImageTransferSpec(
+        image_tag=image_tag,
+        worker=worker,
+        save_argv=save_argv,
+        load_ssh_argv=load_ssh_argv,
+        pipeline_display=pipeline_display,
+    )
+
+
+def transfer_image_to_worker(
+    spec: ImageTransferSpec,
+    runner: CommandRunner,
+    *,
+    timeout: float = 3600.0,
+) -> CommandResult:
+    """Stream container image archive from Head directly into Worker runtime load over SSH."""
+    return run_stream_pipeline(runner, spec.save_argv, spec.load_ssh_argv, timeout=timeout)
+
+
+def fetch_container_logs(
+    cfg: ClusterConfig,
+    runtime: ResolvedRuntime,
+    runner: CommandRunner,
+    *,
+    tail: int = 40,
+    include_head: bool = True,
+    include_worker: bool = True,
+) -> dict[str, str]:
+    """Best-effort fetch of recent Head and/or Worker container logs for failure diagnostics."""
+    logs: dict[str, str] = {}
+    logs_argv = [runtime.executable, "logs", "--tail", str(tail), cfg.container_name]
+    if include_head:
+        res = runner.run(logs_argv, timeout=10.0)
+        text = (res.stdout + ("\n" + res.stderr if res.stderr else "")).strip()
+        if text:
+            logs["head"] = text
+    if include_worker and cfg.worker:
+        w_res = run_remote_posix(
+            runner,
+            cfg.worker,
+            build_posix_exec_script(logs_argv, ignore_errors=True),
+            timeout=12.0,
+        )
+        text = (w_res.stdout + ("\n" + w_res.stderr if w_res.stderr else "")).strip()
+        if text:
+            logs["worker"] = text
+    return logs
 
 
 def build_rank_cache_argv(
@@ -532,12 +891,18 @@ def stop_cluster(
     runner: CommandRunner,
     *,
     dry_run: bool = False,
+    skip_head: bool = False,
+    skip_worker: bool = False,
 ) -> tuple[CommandResult | None, CommandResult | None, list[str], str]:
     """Stop containers on head and worker using shell-agnostic SSH."""
     stop_argv = build_stop_argv(cfg, runtime)
-    remote_script = build_posix_exec_script(stop_argv, ignore_errors=True)
+    remote_script = build_posix_stop_script(stop_argv)
     if dry_run:
         return None, None, stop_argv, remote_script
-    local_res = runner.run(stop_argv, timeout=30.0)
-    remote_res = run_remote_posix(runner, cfg.worker, remote_script, timeout=30.0)
+    local_res: CommandResult | None = None
+    if not skip_head:
+        local_res = runner.run(stop_argv, timeout=30.0)
+    remote_res: CommandResult | None = None
+    if not skip_worker:
+        remote_res = run_remote_posix(runner, cfg.worker, remote_script, timeout=30.0)
     return local_res, remote_res, stop_argv, remote_script

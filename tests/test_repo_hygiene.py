@@ -1,9 +1,9 @@
-"""Repository hygiene, syntax, and formal-proof integrity tests (stdlib-only)."""
+"""Repository hygiene and syntax integrity tests (stdlib-only)."""
 from __future__ import annotations
 
-import json
 import py_compile
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -26,6 +26,7 @@ FORBIDDEN_PUBLIC = [
     re.compile(r"\b100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+\b"),
     re.compile(r"\bfd[0-9a-f]{2}:[0-9a-f]{4}:[0-9a-f]{4}:", re.IGNORECASE),
     re.compile(r"\bGDE-\d+\b"),
+    re.compile(r"\bdsv41-" + r"quant-lab\b", re.IGNORECASE),
     re.compile(r"ghp_[A-Za-z0-9]{20,}"),
     re.compile(r"sk-[A-Za-z0-9]{20,}"),
     re.compile(r"hf_[A-Za-z0-9]{20,}"),
@@ -40,19 +41,20 @@ class RepoHygieneTests(unittest.TestCase):
             "CREDITS.md",
             "README.md",
             ".gitignore",
+            "manifests/latest.json",
+            "manifests/certified-v1214-spark-rc2.9.json",
             "model/chat_template.jinja",
-            "overlay/exl3_mul1_k5.cu",
-            "overlay/build_rank_cache.sh",
-            "quantizer/r60_beam_ldlq_v3.cu",
             "engine/Containerfile",
             "engine/build_engine.sh",
             "engine/env.direct-fp8-1214.example",
             "engine/env.looping-experimental.example",
             "scripts/spark-setup",
+            "scripts/start_1214.sh",
+            "scripts/stop_1214.sh",
+            "scripts/config.env.example",
             "skills/deploy-2x-spark/SKILL.md",
             "docs/HF_MODEL_CARD.md",
             "docs/tuning-and-tradeoffs.md",
-            "docs/hf-upload-plan.md",
         ):
             self.assertTrue((ROOT / rel).is_file(), f"Missing required file: {rel}")
 
@@ -70,7 +72,15 @@ class RepoHygieneTests(unittest.TestCase):
             for p in ROOT.rglob("*.py")
             if not (SKIP_DIR_PARTS & set(p.relative_to(ROOT).parts))
         )
-        self.assertGreaterEqual(len(py_files), 6)
+        rel_py = {p.relative_to(ROOT).as_posix() for p in py_files}
+        for must_compile in (
+            "spark_setup/manifest.py",
+            "spark_setup/plan.py",
+            "spark_setup/cli.py",
+            "spark_setup/doctor.py",
+            "spark_setup/runtime.py",
+        ):
+            self.assertIn(must_compile, rel_py)
         with tempfile.TemporaryDirectory() as td:
             for idx, p in enumerate(py_files):
                 py_compile.compile(str(p), cfile=str(Path(td) / f"f{idx}.pyc"), doraise=True)
@@ -105,17 +115,73 @@ class RepoHygieneTests(unittest.TestCase):
                 if m is not None:
                     self.fail(f"Forbidden private pattern {m.group(0)!r} in public file {rel}")
 
-    def test_formal_proofs_clean(self) -> None:
-        proof_files = sorted(ROOT.glob("formal/*/proofs.lean"))
-        if not proof_files:
-            return  # Stripped in sanitized public snapshot
-        for proofs_path in proof_files:
-            proofs = proofs_path.read_text(encoding="utf-8")
-            self.assertNotIn("sorry", proofs)
-            self.assertNotIn("admit", proofs)
-            self.assertNotIn("native_decide", proofs)
-            comp = json.loads((proofs_path.parent / "composition.json").read_text(encoding="utf-8"))
-            self.assertIn("nodes", comp)
+    def test_readme_and_skill_shell_snippets_valid_under_bash_zsh_and_fish(self) -> None:
+        # P1-10 / P1-11 + Blind-review interactive-zsh safety:
+        # Every runnable ```sh snippet across all public docs must contain ZERO `#` comments
+        # (default interactive zsh sets NO_INTERACTIVE_COMMENTS) and parse cleanly under
+        # `bash -n`, `zsh -f -o NO_INTERACTIVE_COMMENTS -n`, and `fish -n`.
+        checked_blocks = 0
+        for rel in (
+            "README.md",
+            "docs/HF_MODEL_CARD.md",
+            "skills/deploy-2x-spark/SKILL.md",
+            "docs/tuning-and-tradeoffs.md",
+        ):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            blocks = re.findall(r"```(sh|bash|zsh|fish)\n(.*?)```", text, flags=re.DOTALL)
+            for idx, (lang, code) in enumerate(blocks, start=1):
+                checked_blocks += 1
+                if lang == "sh":
+                    # Interactive zsh rejects `#` comments outside quotes (NO_INTERACTIVE_COMMENTS)
+                    for lineno, line in enumerate(code.splitlines(), start=1):
+                        stripped = line.lstrip()
+                        self.assertFalse(
+                            stripped.startswith("#") or re.search(r"\s+#\s", line),
+                            f"{rel} sh block #{idx} line {lineno} has `#` comment incompatible with interactive zsh: {line!r}",
+                        )
+                    for sh_name, extra_args in (
+                        ("bash", ["-n"]),
+                        ("zsh", ["-f", "-o", "NO_INTERACTIVE_COMMENTS", "-n"]),
+                        ("fish", ["-n"]),
+                    ):
+                        sh_bin = shutil.which(sh_name)
+                        if not sh_bin:
+                            continue
+                        proc = subprocess.run([sh_bin, *extra_args], input=code, capture_output=True, text=True, check=False)
+                        self.assertEqual(
+                            proc.returncode,
+                            0,
+                            f"{rel} block #{idx} (sh) failed `{sh_name} {' '.join(extra_args)}`: {proc.stderr}\n{code}",
+                        )
+                else:
+                    sh_bin = shutil.which(lang)
+                    if sh_bin:
+                        proc = subprocess.run([sh_bin, "-n"], input=code, capture_output=True, text=True, check=False)
+                        self.assertEqual(
+                            proc.returncode,
+                            0,
+                            f"{rel} block #{idx} ({lang}) failed `{lang} -n`: {proc.stderr}\n{code}",
+                        )
+        self.assertGreaterEqual(checked_blocks, 25)
+
+    def test_public_docs_no_internal_slang_and_safe_headless_command_order(self) -> None:
+        # Blind-review P0 regression: zero `spark-attic` lab slang in public docs/manifests,
+        # and `systemctl set-default multi-user.target` must precede `systemctl isolate multi-user.target`.
+        for rel in (
+            "README.md",
+            "docs/HF_MODEL_CARD.md",
+            "skills/deploy-2x-spark/SKILL.md",
+            "docs/tuning-and-tradeoffs.md",
+            "manifests/certified-v1214-spark-rc2.9.json",
+        ):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            self.assertNotIn("spark-attic", text.lower(), f"Internal slang 'spark-attic' found in {rel}")
+            self.assertNotIn("spark_attic", text.lower(), f"Internal slang 'spark_attic' found in {rel}")
+            self.assertNotIn(
+                "isolate multi-user.target && sudo systemctl set-default",
+                text,
+                f"Unsafe headless command order (isolate before set-default) in {rel}",
+            )
 
 
 if __name__ == "__main__":

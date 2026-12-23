@@ -1,0 +1,441 @@
+{
+  "schema_version": "1.0",
+  "release_id": "v1214-spark-rc2.9",
+  "certified_date": "2026-12-23",
+  "cli_command": "./scripts/spark-setup",
+  "model": {
+    "name": "DeepSeek-V4.1-Flash-1214",
+    "upstream_repo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "architecture": "Asymmetric Causal Encoder-Decoder MoE (384 routed + 1 shared expert, 40 base layers)",
+    "total_resident_params_billions": 552,
+    "per_rank_resident_params_billions": 276,
+    "active_prefill_params_billions": 8,
+    "active_decode_params_billions": 16,
+    "base_layers": 40,
+    "direct_fp8_layers": 37,
+    "exl3_moe_layers": [20, 21, 22],
+    "resident_weights_gib_per_node": 84.5,
+    "resident_weights_gib_cluster": 169.0,
+    "effective_bpw": 2.63,
+    "direct_fp8_moe_bpw": 2.566,
+    "direct_fp8_moe_gib_per_node": 75.29,
+    "direct_fp8_moe_gib_cluster": 150.59,
+    "rank_cache_on_disk_gib_per_node": 12.98,
+    "rank_cache_active_gpu_gib_per_node": 9.2,
+    "engram_external_gib_per_node": 189.12,
+    "quantization_note": "The 'Direct-FP8' label (and '-FP8' HuggingFace repo suffix / '.fp8.tffpw' extension) denotes Direct-FP8 (E4M3) Blackwell Tensor Core compute unpacked directly from custom 2.566 bpw TFQ3 (TensorFold 3-bit-class quantized codebook) weights (150.59 GiB cluster total / 75.29 GiB per rank, independently rounded, across 504.12B routed+shared MoE parameters) — NOT dense 8-bit FP8 weight storage (which would require ~514.1 GiB for the 552B resident parameters alone, or ~703.2 GiB including the single-copy 189.12 GiB external Engram tables, exceeding 256 GiB cluster UMA [Unified Memory Architecture]).",
+    "parameter_math_note": "Cluster-wide resident GPU weights are ~169.0 GiB across 2 TP2 ranks (TP=2 across 2 Sparks; ~84.5 GiB/Spark) covering ~552B resident parameters (~276B/rank; 169.0 x 2^30 x 8 / 552e9 = 2.630 bpw effective overall: 504.12B in 37 Direct-FP8 MoE layers at 150.59 GiB cluster total / 75.29 GiB per rank [independently rounded], 150.59 x 2^30 x 8 / 504.12e9 = 2.566 bpw + 40.87B in L20-L22 EXL3 [ExLlamaV3] MoE + ~7B dense/attention/head/MTP [Multi-Token Prediction]). Official 189.12 GiB/node Engram N-gram lookup tables stay external on local NVMe."
+  },
+  "engine": {
+    "name": "TensorFold",
+    "fork_url": "https://github.com/Gdetrane/TensorFold.git",
+    "fork_tag": "v1214-spark-rc2.9",
+    "fork_commit": "a4eb8a21a75fe58af2036e6d9a7822417cd2e003",
+    "image_tag": "localhost/tensorfold-dsv41:v1214-spark-rc2.9",
+    "containerfile": "engine/Containerfile",
+    "env_profile": "engine/env.direct-fp8-1214.example",
+    "zig_version": "0.17.0",
+    "target_sm": "sm_121",
+    "audited_fatbins_total": 12,
+    "containerfile_env_mapped_fatbins": 11,
+    "fatbin_mapping_note": "build_spark_kernels.sh compiles, cuobjdump-audits (0 stack/0 spills), and SHA-256 verifies 12 external sm_121 runtime fatbins into /opt/tensorfold/kernels inside the container image (distinct from the weight pack's kit/ model-specific AOT helper cubins and RoPE/Engram assets). engine/Containerfile maps 11 TF_DS_*_FATBIN env defaults because TF_DS_DENSE3_FATBIN selects dsv41_dense3_v4.fatbin (bundling v3+v4 decode); dsv41_dense3.fatbin remains compiled and audited on disk for v3-only fallback when TF_DS_DENSE_V4=0.",
+    "audited_fatbins": [
+      {
+        "name": "dsv41_tfq3.fatbin",
+        "env_var": "TF_DS_TFQ3_FATBIN",
+        "role": "Direct-FP8 / TFQ3 (TensorFold 3-bit-class quantized codebook) fused 385-expert MoE (68 entries incl. 80-register gate/up decode)"
+      },
+      {
+        "name": "dsv41_tfq3_join.fatbin",
+        "env_var": "TF_DS_TFQ3_JOIN_FATBIN",
+        "role": "Shared-expert / routed TFQ3 (3-bit-class codebook) prefill join probe"
+      },
+      {
+        "name": "dsv41_dense3.fatbin",
+        "env_var": null,
+        "role": "Blackwell sm_121 dense EXL3 (ExLlamaV3) decode v3 fallback (on disk in /opt/tensorfold/kernels; superseded by dsv41_dense3_v4.fatbin when TF_DS_DENSE_V4=1)"
+      },
+      {
+        "name": "dsv41_dense3_v4.fatbin",
+        "env_var": "TF_DS_DENSE3_FATBIN",
+        "role": "Blackwell sm_121 dense EXL3 (ExLlamaV3) decode v4 (bundles v3 + banded small-window decode kernels)"
+      },
+      {
+        "name": "dsv41_pfdense_v4.fatbin",
+        "env_var": "TF_DS_PFDENSE_FATBIN",
+        "role": "Blackwell sm_121 prefill dense v4 (includes batched WO_A4: 4-way batched attention output projection W_O)"
+      },
+      {
+        "name": "dsv41_x3pf_v2.fatbin",
+        "env_var": "TF_DS_X3PF_FATBIN",
+        "role": "Blackwell sm_121 EXL3 (ExLlamaV3) prefill v2"
+      },
+      {
+        "name": "dsv41_prompt_moe.fatbin",
+        "env_var": "TF_DS_PREFILL_MOE_FATBIN",
+        "role": "Prompt MoE EXL3 (ExLlamaV3) prefill (L20-L22 EXL3 layers)"
+      },
+      {
+        "name": "dsv41_mhc_pf_v2.fatbin",
+        "env_var": "TF_DS_MHC_PF_FATBIN",
+        "role": "Fused TP2 mHC (manifold-constrained hyper-connections) prefill v2"
+      },
+      {
+        "name": "dsv41_index_score.fatbin",
+        "env_var": "TF_DS_INDEX_SCORE_FATBIN",
+        "role": "Native packed FP4 prefill index scorer"
+      },
+      {
+        "name": "dsv41_sparse_mla_pf.fatbin",
+        "env_var": "TF_DS_SPARSE_MLA_FATBIN",
+        "role": "Native sparse MLA (Multi-Head Latent Attention) prefill (v1 + H32 32-head layout + v2 LDGSTS + v2 EF evict-first cache hints)"
+      },
+      {
+        "name": "dsv41_engram_pf.fatbin",
+        "env_var": "TF_DS_ENGRAM_FATBIN",
+        "role": "Engram prefill (IEEE exact: no contraction, no FTZ)"
+      },
+      {
+        "name": "dsv41_tree_attn.fatbin",
+        "env_var": "TF_DS_TREE_FATBIN",
+        "role": "DSpark (DGX Spark) tree-speculation attention, mapped top-k readout, and INT8 Markov head"
+      }
+    ]
+  },
+  "weights": {
+    "weight_profile": "direct-fp8-1214-37L",
+    "mode": "direct-fp8",
+    "hf_weights_repo": "mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8",
+    "total_pack_files": 338,
+    "hashed_payload_files": 336,
+    "pack_count_note": "338 bundled files total = 336 hashed payload entries listed in manifest.json and SHA256SUMS.txt, plus manifest.json and SHA256SUMS.txt themselves (excluded from self-hashing). Pack layout (178.28 GiB total across both TP2 ranks): tfpw/ holds 37 Direct-FP8 MoE layers (.fp8.tffpw, TensorFold Packed Weights executing Direct-FP8 E4M3 Tensor Core compute from 2.566 bpw TFQ3 codebooks, 75.29 GiB/rank / 150.59 GiB total, independently rounded); rank-cache/ holds pre-built stripped TP2 ExLlamaV3 (EXL3) dense/attention/head/L20-L22/MTP rank caches (12.98 GiB/rank on disk vs ~9.2 GiB/rank active GPU footprint; the 3.78 GiB delta is container headers, tensor index tables, alignment padding, and auxiliary/MTP metadata); dense-overlay/ (0.97 GiB) holds the vision encoder (model-vision.safetensors, 925.6 MiB) plus model config, tokenizer, quantization metadata, and chat template; kit/ (0.62 GiB) holds model-specific precompiled AOT helper cubins (distinct from the 12 engine runtime fatbins compiled into /opt/tensorfold/kernels), 1M-context RoPE tables, Engram token map, vision gate biases, and licenses; adapters/ (0.13 GiB) holds optional LiteTree rescorer and native 1214 loop adapter; tables/ (29 KiB, < 0.01 GiB) holds the Direct-FP8 and shared-expert codebook lookup tables; root metadata (README.md, NOTICE, manifest.json, SHA256SUMS.txt, ~150 KiB) plus assets/hero-spec-card.png (~4.4 MiB) total ~4.5 MiB (< 0.01 GiB).",
+    "pack_size_gib": 178.28,
+    "checksum_file": "SHA256SUMS.txt",
+    "manifest_file": "manifest.json",
+    "package_subdirs": [
+      "tables",
+      "kit",
+      "dense-overlay",
+      "rank-cache",
+      "tfpw",
+      "adapters"
+    ],
+    "root_metadata_files": [
+      "README.md",
+      "NOTICE",
+      "manifest.json",
+      "SHA256SUMS.txt"
+    ],
+    "asset_files": [
+      "assets/hero-spec-card.png"
+    ],
+    "pinned_table_sha256_prefixes": {
+      "tables/pw_fp8_tables.bin": "0a51fc71",
+      "tables/pw_v3_tables.bin": "18f891cf"
+    },
+    "engram_repo": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+    "engram_required_files": [
+      "model-00047-of-00048.safetensors",
+      "model-00048-of-00048.safetensors",
+      "model.safetensors.index.json"
+    ],
+    "optional_adapters": {
+      "litetree": "adapters/litetree_dspark_v1.bin",
+      "loop_adapter": "adapters/sushi-dsv41-loop-v1"
+    }
+  },
+  "storage_budgets_gib": {
+    "weights_per_node": 90.0,
+    "engram_per_node": 189.12,
+    "default_spill_per_node": 128.0,
+    "steady_state_per_node": 407.12,
+    "container_image": 15.0,
+    "upfront_per_node_with_image": 422.12,
+    "head_temp_rank1_download": 88.28,
+    "head_peak_excl_image": 495.4,
+    "head_peak_incl_image": 510.4,
+    "headroom_min": 20.0,
+    "spill_min_free_engine_default": 50.0,
+    "upfront_per_node_full_128g_spill_engine_default": 472.12,
+    "spill_min_free_4tb_recommended": 100.0,
+    "upfront_per_node_full_128g_spill_100g_floor": 522.12,
+    "upfront_per_node_full_512g_spill_100g_floor": 906.12
+  },
+  "storage_math_note": "Per-node sums (components independently rounded to 0.01 GiB): steady_state_per_node = 90.0 (75.29 tfpw [TensorFold Packed Weights, 150.59 GiB cluster total independently rounded] + 12.98 rank-cache [~9.2 GiB active GPU + 3.78 GiB container/index/padding/MTP overhead] + 0.97 dense-overlay [vision shard + config/tokenizer/chat template] + 0.62 kit [model AOT helper cubins, RoPE tables, token map, vision biases] + 0.13 adapters + <0.01 tables/root-metadata/assets/rounding) + 189.12 (external Engram shards 47-48) + 128.0 (default spill cap) = 407.12 GiB. Adding the ~15.0 GiB container image gives upfront_per_node_with_image = 422.12 GiB (~425 GiB planning target incl. repo/buffer). Temporary Head download of Rank-1 shards (150.59 - 75.29 = 75.30 GiB Rank-1 tfpw [independent-rounding carry] + 12.98 GiB Rank-1 rank-cache = 88.28 GiB) before syncing to Worker and pruning gives conservative worst-case peaks with a full 128.0 GiB spill cache of head_peak_excl_image = 495.40 GiB and head_peak_incl_image = 510.40 GiB (~513 GiB planning target incl. repo/buffer; initial day-0 install peak before spill fills is 382.40 GiB incl. image). headroom_min (20.0 GiB) is the minimum free root NVMe floor enforced by ./scripts/spark-setup doctor even when NVME_SPILL_GIB=0. To fill all 128 GiB spill above TensorFold's compiled 50 GiB min-free floor requires 422.12 + 50.0 = 472.12 GiB (~475 GiB); with SPILL_MIN_FREE_GIB=100 it requires 422.12 + 100.0 = 522.12 GiB (~525 GiB); filling a 512 GiB spill cap on 4 TB Sparks with SPILL_MIN_FREE_GIB=100 requires 90.0 + 189.12 + 512.0 + 15.0 + 100.0 = 906.12 GiB (~910 GiB).",
+  "certified_environment": {
+    "hardware": {
+      "nodes": 2,
+      "platform": "NVIDIA DGX Spark",
+      "gpu_name": "NVIDIA GB10",
+      "compute_cap": "12.1",
+      "sm_arch": "sm_121",
+      "arch": "aarch64",
+      "physical_uma_gib": 128.0,
+      "linux_mem_total_gib": 121.69,
+      "linux_mem_total_kib": 127598704,
+      "hw_reserved_uma_gib": 6.31,
+      "nvme_tb_certified": 4,
+      "nvme_root_gib_certified": 3755,
+      "nvme_tb_min_supported": 1,
+      "nvme_note": "Certified on 4 TB (4096 GB-class OEM NVMe, ~3,755 GiB usable root filesystem); 1 TB NVMe is supported with the default 128 GiB spill cap."
+    },
+    "os": {
+      "distro_pretty": "Ubuntu 24.04.5 LTS",
+      "distro_version": "24.04",
+      "dgx_os_version": "7.6.0",
+      "dgx_os_base_version": "7.5.0",
+      "kernel": "7.0.0-1025-nvidia"
+    },
+    "gpu_stack": {
+      "driver_version": "580.178.04",
+      "cuda_version": "13.0",
+      "recommended_clock_cap_mhz": 2200,
+      "observed_clock_mhz": 2190,
+      "stock_boost_clock_mhz": 3003,
+      "clock_lock_command": "sudo nvidia-smi -lgc 0,2200"
+    },
+    "container_stack": {
+      "primary_runtime": "podman",
+      "podman_version": "4.9.3",
+      "podman_rootless": true,
+      "nvidia_ctk_version": "1.20.1",
+      "cdi_gpu_device": "nvidia.com/gpu=all",
+      "podman_49_max_cdi_version": "0.6.0",
+      "cdi_compatibility_note": "Podman 4.9.x requires a CDI (Container Device Interface) spec with cdiVersion <= 0.6.0 on disk when nvidia-ctk generates 0.7.0. Fix by generating /etc/cdi/nvidia.yaml (`sudo nvidia-ctk cdi generate --output=/etc/cdi/nvidia.yaml`) and downgrading `cdiVersion` to `0.6.0` (or generating a 0.6.0-compatible spec), upgrading to Podman >= 5.0, or switching to `--runtime docker`.",
+      "container_memlock_ulimit": "unlimited",
+      "host_default_memlock_kib": 8192,
+      "memlock_note": "Linux login shells default to an 8192 KiB (8 MiB) RLIMIT_MEMLOCK cap (and some SSH wrappers such as Tailscale SSH inherit it), which blocks RDMA/NCCL memory registration. Rootless Podman passes --ulimit memlock=-1 inside the container, which succeeds only when the invoking host process already has an unlimited hard memlock limit — either via PAM for interactive/OpenSSH sessions (/etc/security/limits.d/99-rdma.conf: '* hard memlock unlimited'; requires a new login/SSH session) OR via LimitMEMLOCK=infinity in a systemd service unit.",
+      "optional_docker_version": "29.6.2"
+    },
+    "network": {
+      "interconnect": "Dual-rail 200 GbE ConnectX-7 RoCEv2",
+      "active_rails": 2,
+      "single_rail_supported": true,
+      "rate_gbps_per_rail": 200.0,
+      "mtu": 4200,
+      "gid_index": 3,
+      "gid_type": "RoCE v2"
+    },
+    "headless": {
+      "systemd_default_target": "multi-user.target",
+      "active_display_managers": [],
+      "uma_reclaim_gib_range": [3.0, 5.0],
+      "headless_command": "sudo systemctl set-default multi-user.target && sudo systemctl isolate multi-user.target",
+      "headless_command_note": "Run over SSH or a local virtual TTY (not from a desktop GUI terminal emulator, which exits as soon as multi-user.target isolates).",
+      "display_carveout_reclaim_optional": true,
+      "display_carveout_reclaim_gib": 1.75,
+      "display_carveout_remediation": "Optional (~1.75 GiB extra UMA on headless GB10): create /etc/modprobe.d/nvidia-drm-headless.conf containing 'options nvidia_drm modeset=1 fbdev=0', add your user to the 'video' group ('sudo usermod -aG video $USER'), run 'sudo update-initramfs -u', then reboot with no display attached under multi-user.target; verify inside the TensorFold container with 'tf-cuda-test carveout'."
+    },
+    "python": {
+      "version": "3.12.3",
+      "huggingface_hub_min": "0.34"
+    }
+  },
+  "minimum_requirements": {
+    "arch": "aarch64",
+    "dgx_os_min": "7.2.0",
+    "dgx_os_recommended": "7.6.0",
+    "kernel_min": "6.14.0",
+    "driver_min": "580.0.0",
+    "cuda_min": "12.8",
+    "uma_total_min_gib": 115.0,
+    "idle_mem_avail_min_gib": 95.0,
+    "idle_mem_avail_default_profile_min_gib": 105.0,
+    "idle_mem_avail_default_profile_recommended_gib": 114.0,
+    "running_mem_avail_warn_gib": 10.0,
+    "memory_requirements_note": "Distinguish pre-launch host MemAvailable (engine stopped) from post-launch quiescent MemAvailable (engine loaded, 0 active requests). On DGX Spark (128.00 GiB physical UMA, 121.69 GiB Linux MemTotal, 6.31 GiB hardware-reserved), the default 1M-context / 1.5M-KV-pool / VISION_ENABLED=1 / TF_DS_VISION_DP2=1 profile allocates ~96.11 GiB CUDA startup on BOTH ranks plus 7.55 GiB (Head) / 8.52 GiB (Worker) total OS+host overhead (~4.5-5.5 GiB pre-launch idle OS baseline already deducted from pre-launch MemAvailable + ~2.5-3.0 GiB launch-time non-CUDA container/engine/RDMA host RSS), leaving 121.69 - 96.11 - 7.55 = 18.03 GiB (Head) and 121.69 - 96.11 - 8.52 = 17.06 GiB (Worker) post-launch quiescent MemAvailable before the demand-allocated 4 GiB prompt cache warms. Pre-launch host MemAvailable budgets: >= 114.0 GiB recommended for the default profile (114.0 - 96.11 CUDA - ~3.0 launch host RSS - 4.0 prompt cache ~= 10.9 GiB > 10.0 GiB running_mem_avail_warn_gib floor); >= 105.0 GiB minimum for the default profile (105.0 - 96.11 - ~3.0 ~= 5.9 GiB post-launch quiescent before prompt cache; lower PROMPT_CACHE_GIB if starting near 105 GiB); 95.0 GiB (idle_mem_avail_min_gib) is the absolute hard ./scripts/spark-setup doctor FAIL cutoff below which even a minimal text-only profile (VISION_ENABLED=0 [disabling ViT & DP2 on both ranks, saving ~1.65 GiB/rank] + CONTEXT_TOKENS=262144 + KV_POOL_TOKENS=262144 [saving ~1.09 GiB/rank] + PROMPT_CACHE_GIB=0, ~93.4 GiB CUDA startup on both ranks) cannot start (plan >= 98.0 GiB pre-launch MemAvailable for that minimal text-only profile to absorb ~2.5-3.0 GiB launch-time host RSS safely).",
+    "roce_rate_min_gbps": 100.0,
+    "mtu_min_recommended": 4096,
+    "max_clock_delta_mhz": 50,
+    "python_min": "3.10",
+    "huggingface_hub_min": "0.34"
+  },
+  "recommended_defaults": {
+    "container_runtime": "podman",
+    "weight_profile": "direct-fp8-1214-37L",
+    "context_tokens": 1048576,
+    "kv_pool_tokens": 1572864,
+    "streams": 4,
+    "max_tokens": 32768,
+    "prompt_cache_gib": 4,
+    "prompt_cache_grid": 512,
+    "decode_cache_commit": true,
+    "slab_init_headroom": 16384,
+    "prefill_interleave_chunk": 1024,
+    "prefill_interleave_ms": 50,
+    "nvme_spill_gib": 128,
+    "spill_min_free_gib": null,
+    "spill_min_tokens": 4096,
+    "tf_ds_spill_chunk_engine": true,
+    "moe_top_p": 1.0,
+    "graph_cap": 512,
+    "vision_enabled": true,
+    "tf_ds_vision_dp2": true,
+    "tf_ds_tfq3_fp8_gu_opt": true,
+    "tf_ds_grammar_spec": true,
+    "tf_ds_grammar_spec_prune": true,
+    "tf_server_dsml_hold_max_bytes": 131072,
+    "tf_server_sse_data_keepalive_s": 15,
+    "tf_ds_rep_guard": true,
+    "tf_ds_rep_guard_min_tokens": 192,
+    "tf_ds_rep_guard_min_reps": 8,
+    "litetree_path": "",
+    "experimental_looping": false,
+    "loop_mode": "off",
+    "loop_depth": 1,
+    "enable_carveout": false
+  },
+  "recommended_defaults_notes": "Key scalar defaults: streams=4 sets 4 concurrent serving slots; max_tokens=32768 sets default per-request max output tokens; prompt_cache_grid=512 aligns prefix-cache checkpoints to 512-token boundaries; decode_cache_commit=true checkpoints KV prefix cache during decode; slab_init_headroom=16384 reserves 16,384 tokens per stream initially (growing on demand); spill_min_tokens=4096 sets the 4,096-token minimum prefix length eligible for NVMe spill; moe_top_p=1.0 enforces lossless exact top-6-of-384 routed MoE with zero pruning; graph_cap=512 caps cached CUDA graphs; tf_ds_tfq3_fp8_gu_opt=true enables 80-register fused Direct-FP8 MoE gate/up decode kernels (must match on both TP2 ranks); tf_ds_grammar_spec=true enables rollbackable multi-token MTP speculation on grammar-constrained requests and tf_ds_grammar_spec_prune=true prunes grammar-invalid draft-head candidates; tf_server_sse_data_keepalive_s=15 emits route-safe empty-delta JSON SSE heartbeats every 15s on /v1/chat/completions; loop_mode defaults to 'off' (loop_depth=1) and accepts 'auto' (escalates to configured LOOP_DEPTH [D=2 or D=3] inside deep <think> spans >=128 tokens) or 'always' when experimental_looping=true.",
+  "parameter_tradeoffs": [
+    {
+      "key": "container_runtime",
+      "env_var": "CONTAINER_RUNTIME",
+      "cli_flag": "--runtime",
+      "default": "podman",
+      "recommended_range": "podman | docker | auto",
+      "summary": "Primary container runtime for both DGX Sparks.",
+      "tradeoff": "Rootless Podman 4.9.3+ with NVIDIA CDI (Container Device Interface) is the certified default (zero root daemon); stock DGX OS ships with Docker 29.x, which works identically once the user is in the docker group on both Sparks.",
+      "when_to_change": "Select docker if you prefer stock DGX OS Docker or if Podman 4.9.x hits a CDI 0.7.0 spec mismatch."
+    },
+    {
+      "key": "context_tokens",
+      "env_var": "CONTEXT_TOKENS",
+      "cli_flag": "--context",
+      "default": 1048576,
+      "recommended_range": "524288..1048576 (262144 floor for memory-constrained text-only setups)",
+      "summary": "Maximum native YaRN context window per request (tokens).",
+      "tradeoff": "1M (1,048,576) matches full 1214 native context while leaving 18.03 GiB (Head / Rank 0) and 17.06 GiB (Worker / Rank 1) clean idle UMA; lowering to 524,288 frees memory only when paired with a smaller KV pool or desktop GUI.",
+      "when_to_change": "Lower to 524,288 if running non-headless with a desktop GUI or dedicating a larger KV pool to many concurrent medium-length sessions, or to 262,144 when pairing with KV_POOL_TOKENS=262144 on memory-constrained text-only setups."
+    },
+    {
+      "key": "kv_pool_tokens",
+      "env_var": "KV_POOL_TOKENS",
+      "cli_flag": "--kv-pool",
+      "default": 1572864,
+      "recommended_range": "1048576..2097152 (262144 floor for memory-constrained text-only setups)",
+      "summary": "Shared MLA (Multi-Head Latent Attention) KV cache token pool across concurrent streams (must be >= context_tokens; paired with slab_init_headroom=16384 tokens per-stream initial output reserve).",
+      "tradeoff": "1.5M tokens uses 1.30 GiB/rank (890 B/tok) and handles 4 concurrent long agentic sessions with slab_init_headroom=16,384 tokens preventing upfront pool lockup; raising to 2.0M adds ~0.43 GiB/rank UMA for heavier concurrency.",
+      "when_to_change": "Raise to 2,097,152 for heavy 4-stream multi-agent workloads; lower to 1,048,576 on GUI-active hosts or 262,144 on memory-constrained text-only setups (also lower CONTEXT_TOKENS <= 262144 to satisfy kv_pool_tokens >= context_tokens)."
+    },
+    {
+      "key": "prompt_cache_gib",
+      "env_var": "PROMPT_CACHE_GIB",
+      "cli_flag": "--prompt-cache-gib",
+      "default": 4,
+      "recommended_range": "0..8",
+      "summary": "Demand-allocated host RAM prefix cache budget per Spark in GiB (maps to container env TF_DS_PROMPT_CACHE_GIB; paired with prompt_cache_grid=512 tokens and decode_cache_commit=true).",
+      "tradeoff": "4 GiB caches repeated system prompts and multi-turn histories in UMA for sub-second warm TTFT (Time To First Token) while preserving >10 GiB post-soak MemAvailable on both nodes; higher values reduce free UMA headroom once populated.",
+      "when_to_change": "Lower to 2 GiB if running a desktop GUI (or 0 GiB on tight text-only profiles); raise to 8 GiB only when monitoring free UMA headroom."
+    },
+    {
+      "key": "nvme_spill_gib",
+      "env_var": "NVME_SPILL_GIB",
+      "cli_flag": "--spill-gib",
+      "default": 128,
+      "recommended_range": "0 | 64..512",
+      "summary": "3FS-inspired (Fire-Flyer File System) chunk-slab NVMe KV spill cap per Spark (GiB; day-0 disk usage is 20 KiB).",
+      "tradeoff": "128 GiB fits 1 TB Sparks safely; 512 GiB enables multi-day KV retention on 4 TB Sparks (~1.09 GiB/rank RSS when full) but MUST keep TF_DS_SPILL_CHUNK_ENGINE=1 (avoiding legacy POSIX per-block inode blowup and slow boot scans above 128 GiB). Setting 0 cleanly disables NVMe spilling and removes all spill mounts/flags.",
+      "when_to_change": "Raise to 512 on 4 TB Sparks (paired with SPILL_MIN_FREE_GIB=100). Lower to 64 if free NVMe is 410-475 GiB/node; set 0 if below ~410 GiB/node (cannot fit 279.12 GiB weights/Engram + 64 GiB spill + 15 GiB image + 50 GiB compiled engine floor = 408.12 GiB; note Head still needs >= 382.4 GiB [~403 GiB with 20 GiB headroom_min] during day-0 Rank-1 staging unless Rank-1 is fetched directly on Worker)."
+    },
+    {
+      "key": "spill_min_free_gib",
+      "env_var": "SPILL_MIN_FREE_GIB",
+      "cli_flag": "--spill-min-free-gib",
+      "default": null,
+      "recommended_range": "unset (engine 50 GiB default) | 50..200",
+      "summary": "Optional minimum free NVMe floor (GiB) preserved by the spill tier before evicting/refusing writes.",
+      "tradeoff": "When unset, TensorFold enforces its compiled 50 GiB floor (requiring 472.12 GiB / ~475 GiB upfront free per Spark to fill all 128 GiB spill). Setting 100 protects root NVMe headroom on 4 TB Sparks (522.12 GiB / ~525 GiB upfront for 128 GiB cap, or 906.12 GiB / ~910 GiB for 512 GiB cap).",
+      "when_to_change": "Set to 100 when raising NVME_SPILL_GIB=512 or sharing the root NVMe with OS/builds."
+    },
+    {
+      "key": "vision_enabled",
+      "env_var": "VISION_ENABLED",
+      "cli_flag": null,
+      "default": true,
+      "recommended_range": "1 (ON) | 0 (OFF)",
+      "summary": "Enable or disable the 32-layer Vision Transformer (ViT) image encoder on BOTH Head and Worker.",
+      "tradeoff": "Enabling vision allocates ~1.65 GiB UMA for the ViT tower on Head (and on Worker when TF_DS_VISION_DP2=1). Setting VISION_ENABLED=0 in scripts/config.env disables image inputs and reclaims ~1.65 GiB UMA on BOTH Head and Worker (automatically forcing TF_DS_VISION_DP2=0).",
+      "when_to_change": "Set VISION_ENABLED=0 in scripts/config.env for strictly text-only deployments needing extra UMA headroom on both Sparks."
+    },
+    {
+      "key": "tf_ds_vision_dp2",
+      "env_var": "TF_DS_VISION_DP2",
+      "cli_flag": null,
+      "default": true,
+      "recommended_range": "1 (ON) | 0 (OFF)",
+      "summary": "2-GPU Data-Parallel Vision Transformer across Head and Worker (active when VISION_ENABLED=1).",
+      "tradeoff": "Cuts 17x 1080p cold vision TTFT (Time To First Token) from 23.5s to 14.3s (-39.3% unrounded / -39.1% rounded) at the cost of ~1.65 GiB UMA on Worker (Rank 1) while Head (Rank 0) keeps its ViT tower loaded.",
+      "when_to_change": "Set TF_DS_VISION_DP2=0 in scripts/config.env to keep single-GPU vision on Head while reclaiming ~1.65 GiB UMA on Worker (or set VISION_ENABLED=0 to reclaim ~1.65 GiB on both nodes)."
+    },
+    {
+      "key": "prefill_interleave",
+      "env_var": "PREFILL_INTERLEAVE_CHUNK / PREFILL_INTERLEAVE_MS",
+      "cli_flag": null,
+      "default": "1024 / 50",
+      "recommended_range": "1024/50 (default) | 512/100 (fallback)",
+      "summary": "Contended prefill-to-decode yield cadence.",
+      "tradeoff": "1024 tokens / 50 ms keeps 4-stream standard-depth (D=1, 40 layer visits) contended ITL (Inter-Token Latency) under 500 ms (p95 386.7 ms, max 422.5 ms at 12.2K-token prefill) at high prefill speed; reducing chunk to 512 tokens and raising window to 100 ms lowers decode jitter under heavy looped depths (D=2 = 52 layers / D=3 = 64 layers) or >12.2K-token prefills at slightly lower prefill throughput.",
+      "when_to_change": "Set PREFILL_INTERLEAVE_CHUNK=512 and PREFILL_INTERLEAVE_MS=100 in scripts/config.env if live 4-stream contended ITL p95 exceeds 500 ms under looped depths."
+    },
+    {
+      "key": "tf_server_dsml_hold_max_bytes",
+      "env_var": "TF_SERVER_DSML_HOLD_MAX_BYTES",
+      "cli_flag": null,
+      "default": 131072,
+      "recommended_range": "0 (OFF) | 4096..262144 bytes",
+      "summary": "Maximum bytes buffered while parsing a streaming DSML (DeepSeek tool-call markup) block before failing open safely.",
+      "tradeoff": "131,072 bytes (128 KiB) accommodates large agentic file-edit tool arguments while preventing indefinite stream hangs on malformed or unclosed DSML tags; set 0 to disable bounded fail-open.",
+      "when_to_change": "Keep at 131072 in production; raise only if tool calls regularly emit single arguments exceeding 128 KiB."
+    },
+    {
+      "key": "tf_ds_rep_guard",
+      "env_var": "TF_DS_REP_GUARD / TF_DS_REP_GUARD_MIN_TOKENS / TF_DS_REP_GUARD_MIN_REPS",
+      "cli_flag": null,
+      "default": true,
+      "recommended_range": "1 (ON, default: min_tokens=192, min_reps=8; both >= 2) | 0 (OFF)",
+      "summary": "Zero-allocation token-cycle repetition circuit breaker on unconstrained streams (defaults: 192 tokens / 8 repetitions).",
+      "tradeoff": "Catches runaway token loops in <5s with 0 false positives across 1.46M tokens in the release evaluation archive and automatically bypasses grammar-constrained and logit-controlled requests; set TF_DS_REP_GUARD=0 for unguarded decoding.",
+      "when_to_change": "Keep ON in production; adjust TF_DS_REP_GUARD_MIN_TOKENS / TF_DS_REP_GUARD_MIN_REPS in scripts/config.env only if custom unconstrained workloads intentionally emit long exact repeating sequences."
+    },
+    {
+      "key": "litetree_path",
+      "env_var": "LITETREE_PATH",
+      "cli_flag": "--litetree-path",
+      "default": "",
+      "recommended_range": "empty (OFF) | path to adapters/litetree_dspark_v1.bin",
+      "summary": "Optional 457.7 KiB BF16 depth-conditioned speculative tree rescorer.",
+      "tradeoff": "Delivers +3.2% geomean (up to +12.4%) decode speedup at T>0 while staying token-exact at T=0; requires staging the exact same file path on both Sparks.",
+      "when_to_change": "Enable after staging the HF pack adapters/ directory on both Head and Worker."
+    },
+    {
+      "key": "experimental_looping",
+      "env_var": "EXPERIMENTAL_LOOPING / LOOP_DEPTH / LOOP_MODE",
+      "cli_flag": "--experimental-looping / --loop-depth / --loop-mode",
+      "default": false,
+      "recommended_range": "OFF (LOOP_MODE=off, D=1 = 40 layers) | opt-in LOOP_MODE=auto|always with D=2 (52 layers) or D=3 (64 layers) and adapters/sushi-dsv41-loop-v1",
+      "summary": "Opt-in adaptive 3-depth recurrent reasoning (D=1/2/3 = 40/52/64 layer visits; LOOP_MODE=auto escalates only inside deep <think> spans >=128 tokens, while LOOP_MODE=always applies depth D on every turn).",
+      "tradeoff": "Trades ~24% (D=2) or ~38% (D=3) decode throughput for deeper recurrent reasoning passes; strictly requires the bundled native 1214 adapter (adapters trained on earlier checkpoints, such as the 1017 checkpoint, are rejected).",
+      "when_to_change": "Keep OFF by default; enable only for experimental deep-reasoning evaluation with the bundled native 1214 adapter."
+    },
+    {
+      "key": "enable_carveout",
+      "env_var": "ENABLE_CARVEOUT",
+      "cli_flag": "--enable-carveout",
+      "default": false,
+      "recommended_range": "0 (OFF) | 1 (ON, headless GB10 only)",
+      "summary": "Opt-in GB10 display-memory carveout reclaim (TF_CUDA_CARVEOUT=1, ~1.75 GiB extra UMA).",
+      "tradeoff": "Reclaims ~1.75 GiB of reserved display framebuffer memory on strictly headless GB10 hosts (nvidia_drm modeset=1 fbdev=0, no display attached, user in video group); not required by default because v1214-spark-rc2.9 already leaves 18.03 GiB (Head) / 17.06 GiB (Worker) clean idle UMA.",
+      "when_to_change": "Enable only if you need extra UMA headroom on a verified headless host after configuring nvidia_drm.fbdev=0."
+    },
+    {
+      "key": "gpu_clock_cap",
+      "env_var": null,
+      "cli_flag": null,
+      "default": 2200,
+      "recommended_range": "2200 MHz (recommended) | 1800 MHz (eco) | unlocked (3003 MHz)",
+      "summary": "Matched GPU SM clock cap across both DGX Sparks (manual host command: sudo nvidia-smi -lgc 0,2200).",
+      "tradeoff": "2200 MHz cuts GPU power ~35% and thermals ~12 C vs unlocked 3003 MHz boost at only -0.6% decode / -4.5% prefill; volatile across reboots and must match within 50 MHz on both Sparks.",
+      "when_to_change": "Run `sudo nvidia-smi -lgc 0,2200` on both Sparks to match the certified thermal/power baseline; use 1800 MHz for a quieter/cooler envelope."
+    }
+  ]
+}
