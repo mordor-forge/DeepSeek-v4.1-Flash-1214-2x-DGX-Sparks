@@ -57,10 +57,13 @@ from .defaults import (
     DEFAULT_PROMPT_CACHE_TRIE,
     DEFAULT_RDMA_GID_INDEX,
     DEFAULT_RDMA_HCAS,
+    DEFAULT_REP_GUARD,
     DEFAULT_RUNTIME,
     DEFAULT_SERVED_NAME,
+    DEFAULT_SERVER_DSML_HOLD_MAX_BYTES,
     DEFAULT_SERVER_DSML_NESTED,
     DEFAULT_SERVER_KEEP_NONE_TOOLS,
+    DEFAULT_SERVER_SSE_DATA_KEEPALIVE_S,
     DEFAULT_SLAB_FAST_PLACE,
     DEFAULT_SLAB_INIT_HEADROOM,
     DEFAULT_SOCKET_IFNAME,
@@ -209,7 +212,7 @@ class ClusterConfig:
     engram_repo: str = DEFAULT_OFFICIAL_ENGRAM_REPO
     env_profile: str = "engine/env.direct-fp8-1214.example"
 
-    # Serving parameters (v1214-spark-rc2.8: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
+    # Serving parameters (v1214-spark-rc2.9: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     served_name: str = DEFAULT_SERVED_NAME
@@ -261,6 +264,9 @@ class ClusterConfig:
     tf_ds_tfq3_fp8_gu_opt: bool = DEFAULT_TFQ3_FP8_GU_OPT
     tf_ds_grammar_spec: bool = DEFAULT_GRAMMAR_SPEC
     tf_ds_grammar_spec_prune: bool = DEFAULT_GRAMMAR_SPEC_PRUNE
+    tf_server_dsml_hold_max_bytes: int = DEFAULT_SERVER_DSML_HOLD_MAX_BYTES
+    tf_server_sse_data_keepalive_s: int = DEFAULT_SERVER_SSE_DATA_KEEPALIVE_S
+    tf_ds_rep_guard: bool = DEFAULT_REP_GUARD
 
     # Storage paths on rank 0 (head Spark) — zero-build live HF layout
     r0_model_dir: str = "/srv/models/dsv41-1214-dense-overlay"
@@ -406,6 +412,14 @@ class ClusterConfig:
             errors.append(
                 f"TF_DS_ENGRAM_AIO_TIMEOUT_MS must be >= 0, got {self.tf_ds_engram_aio_timeout_ms}"
             )
+        if self.tf_server_dsml_hold_max_bytes < 0:
+            errors.append(
+                f"TF_SERVER_DSML_HOLD_MAX_BYTES must be >= 0, got {self.tf_server_dsml_hold_max_bytes}"
+            )
+        if self.tf_server_sse_data_keepalive_s < 0:
+            errors.append(
+                f"TF_SERVER_SSE_DATA_KEEPALIVE_S must be >= 0, got {self.tf_server_sse_data_keepalive_s}"
+            )
         if not (0.0 < self.moe_top_p <= 1.0):
             errors.append(f"MOE_TOP_P must be in (0.0, 1.0], got {self.moe_top_p}")
         if self.loop_mode not in VALID_LOOP_MODES:
@@ -477,7 +491,7 @@ class ClusterConfig:
             f"HF_WEIGHTS_REPO={_env_quote(self.hf_weights_repo)}",
             f"ENGRAM_REPO={_env_quote(self.engram_repo)}",
             "",
-            "# Serving defaults (v1214-spark-rc2.8: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill)",
+            "# Serving defaults (v1214-spark-rc2.9: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill)",
             f"HOST={_env_quote(self.host)}",
             f"PORT={_env_quote(str(self.port))}",
             f"SERVED_NAME={_env_quote(self.served_name)}",
@@ -529,6 +543,9 @@ class ClusterConfig:
             f"TF_DS_TFQ3_FP8_GU_OPT={_env_quote('1' if self.tf_ds_tfq3_fp8_gu_opt else '0')}",
             f"TF_DS_GRAMMAR_SPEC={_env_quote('1' if self.tf_ds_grammar_spec else '0')}",
             f"TF_DS_GRAMMAR_SPEC_PRUNE={_env_quote('1' if self.tf_ds_grammar_spec_prune else '0')}",
+            f"TF_SERVER_DSML_HOLD_MAX_BYTES={_env_quote(str(self.tf_server_dsml_hold_max_bytes))}",
+            f"TF_SERVER_SSE_DATA_KEEPALIVE_S={_env_quote(str(self.tf_server_sse_data_keepalive_s))}",
+            f"TF_DS_REP_GUARD={_env_quote('1' if self.tf_ds_rep_guard else '0')}",
             "",
             "# Model artifacts on rank 0 (head Spark) — zero-build live HF layout",
             f"R0_MODEL_DIR={_env_quote(self.r0_model_dir)}",
@@ -672,6 +689,12 @@ class ClusterConfig:
         cfg.tf_ds_engram_aio_timeout_ms = _as_int(
             raw.get("TF_DS_ENGRAM_AIO_TIMEOUT_MS"), cfg.tf_ds_engram_aio_timeout_ms
         )
+        cfg.tf_server_dsml_hold_max_bytes = _as_int(
+            raw.get("TF_SERVER_DSML_HOLD_MAX_BYTES"), cfg.tf_server_dsml_hold_max_bytes
+        )
+        cfg.tf_server_sse_data_keepalive_s = _as_int(
+            raw.get("TF_SERVER_SSE_DATA_KEEPALIVE_S"), cfg.tf_server_sse_data_keepalive_s
+        )
         if "TF_SERVER_KEEP_NONE_TOOLS" in raw:
             cfg.tf_server_keep_none_tools = _as_bool(
                 raw["TF_SERVER_KEEP_NONE_TOOLS"], cfg.tf_server_keep_none_tools
@@ -705,6 +728,7 @@ class ClusterConfig:
             ("TF_DS_TFQ3_FP8_GU_OPT", "tf_ds_tfq3_fp8_gu_opt"),
             ("TF_DS_GRAMMAR_SPEC", "tf_ds_grammar_spec"),
             ("TF_DS_GRAMMAR_SPEC_PRUNE", "tf_ds_grammar_spec_prune"),
+            ("TF_DS_REP_GUARD", "tf_ds_rep_guard"),
         ):
             if env_key in raw:
                 setattr(cfg, attr, _as_bool(raw[env_key], getattr(cfg, attr)))
