@@ -58,15 +58,15 @@ DENSE_OVERLAY_VISION_SHARD = "model-vision.safetensors"
 RANK0_CACHE_GLOB = "rank0of2-*.bin"
 RANK1_CACHE_GLOB = "rank1of2-*.bin"
 
-# Serving defaults (v1214-spark-rc2.9: native 1M context, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill; raise to 512 GiB on 4 TB Sparks)
+# Serving defaults (v1214-spark-rc2.9: native 1M context, 4.19M KV pool, 3 GiB RAM cache, 128 GiB chunk-slab NVMe spill; raise to 512 GiB on 4 TB Sparks)
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8888
 DEFAULT_SERVED_NAME = "DeepSeek-V4.1-Flash-1214"
 DEFAULT_CONTEXT_TOKENS = 1048576
-DEFAULT_KV_POOL_TOKENS = 1572864
+DEFAULT_KV_POOL_TOKENS = 4194304
 DEFAULT_STREAMS = 4
 DEFAULT_MAX_TOKENS = 32768
-DEFAULT_PROMPT_CACHE_GIB = 4
+DEFAULT_PROMPT_CACHE_GIB = 3
 DEFAULT_PROMPT_CACHE_GRID = 512
 VALID_PROMPT_CACHE_GRIDS = (256, 512, 1024, 2048)
 DEFAULT_DECODE_CACHE_COMMIT = True
@@ -226,8 +226,8 @@ WEIGHT_PROFILES: dict[str, WeightProfileSpec] = {
         tfpw_mount="/tfpw",
         tfpw_gib=75.29,
         default_context=1048576,
-        default_kv_pool=1572864,
-        default_prompt_cache_gib=4,
+        default_kv_pool=4194304,
+        default_prompt_cache_gib=3,
         supports_looping=True,
         status="recommended",
         description=(

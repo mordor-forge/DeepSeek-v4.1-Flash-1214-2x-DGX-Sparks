@@ -249,8 +249,9 @@ def run_interactive_wizard(
     model_root = _prompt_text("Base NVMe directory for models & spill", default_root, input_fn=input_fn, out=out)
     cfg.apply_model_root(model_root)
 
-    out.write("\n[4/5] Serving Parameters (1M native ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB NVMe spill, lossless MoE)\n")
+    out.write("\n[4/5] Serving Parameters (1M native ctx, 4.19M KV pool, 3 GiB RAM cache, 128 GiB NVMe spill, lossless MoE)\n")
     _write_tradeoff_hint(out, active_manifest, "kv_pool_tokens")
+    _write_tradeoff_hint(out, active_manifest, "prompt_cache_gib")
     _write_tradeoff_hint(out, active_manifest, "nvme_spill_gib")
     _write_tradeoff_hint(out, active_manifest, "spill_min_free_gib")
     cfg.host = _prompt_text("API bind address", cfg.host, input_fn=input_fn, out=out)

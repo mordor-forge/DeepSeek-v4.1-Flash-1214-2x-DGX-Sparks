@@ -196,7 +196,7 @@ class ConfigValidationTests(unittest.TestCase):
 
 class WizardAndDownloadPlanTests(unittest.TestCase):
     def test_interactive_wizard_accepts_defaults_and_d3_looping(self) -> None:
-        # 1. Accept every default with Enter (Podman, direct-fp8, 1M ctx, 1.5M pool, 4G RAM, 128G spill, looping OFF)
+        # 1. Accept every default with Enter (Podman, direct-fp8, 1M ctx, 4.19M pool, 3G RAM, 128G spill, looping OFF)
         answers = iter([""] * 25)
         buf = io.StringIO()
         cfg = run_interactive_wizard(input_fn=lambda _p: next(answers, ""), out=buf)
@@ -204,8 +204,8 @@ class WizardAndDownloadPlanTests(unittest.TestCase):
         self.assertEqual(cfg.weight_profile, "direct-fp8-1214-37L")
         self.assertEqual(cfg.hf_weights_repo, "mordor-forge/DeepSeek-V4.1-Flash-1214-2xSpark-FP8")
         self.assertEqual(cfg.context_tokens, 1048576)
-        self.assertEqual(cfg.kv_pool_tokens, 1572864)
-        self.assertEqual(cfg.prompt_cache_gib, 4)
+        self.assertEqual(cfg.kv_pool_tokens, 4194304)
+        self.assertEqual(cfg.prompt_cache_gib, 3)
         self.assertEqual(cfg.nvme_spill_gib, 128)
         self.assertEqual(cfg.moe_top_p, 1.0)
         self.assertFalse(cfg.experimental_looping)
@@ -229,8 +229,8 @@ class WizardAndDownloadPlanTests(unittest.TestCase):
                 "127.0.0.1",          # host
                 "8888",               # port
                 "1048576",            # context
-                "1572864",            # kv_pool
-                "4",                  # prompt_cache_gib
+                "4194304",            # kv_pool
+                "3",                  # prompt_cache_gib
                 "128",                # nvme_spill_gib
                 "y",                  # experimental_looping
                 "3",                  # loop_depth = 3
@@ -938,8 +938,8 @@ class CliSubcommandAndSkillTests(unittest.TestCase):
                 "127.0.0.1",           # host
                 "8888",                # port
                 "1048576",             # context
-                "1572864",             # kv_pool
-                "4",                   # prompt_cache_gib
+                "4194304",             # kv_pool
+                "3",                   # prompt_cache_gib
                 "512",                 # nvme_spill_gib -> triggers SPILL_MIN_FREE_GIB prompt
                 "100",                 # spill_min_free_gib
                 "n",                   # experimental_looping

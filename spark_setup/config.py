@@ -416,7 +416,7 @@ class ClusterConfig:
     engram_repo: str = DEFAULT_OFFICIAL_ENGRAM_REPO
     env_profile: str = "engine/env.direct-fp8-1214.example"
 
-    # Serving parameters (v1214-spark-rc2.9: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
+    # Serving parameters (v1214-spark-rc2.9: 1M ctx, 4.19M KV pool, 3 GiB RAM cache, 128 GiB chunk-slab NVMe spill, lossless MoE)
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     served_name: str = DEFAULT_SERVED_NAME
@@ -777,7 +777,7 @@ class ClusterConfig:
             f"HF_WEIGHTS_REPO={_env_quote(self.hf_weights_repo)}",
             f"ENGRAM_REPO={_env_quote(self.engram_repo)}",
             "",
-            "# Serving defaults (v1214-spark-rc2.9: 1M ctx, 1.5M KV pool, 4 GiB RAM cache, 128 GiB chunk-slab NVMe spill)",
+            "# Serving defaults (v1214-spark-rc2.9: 1M ctx, 4.19M KV pool, 3 GiB RAM cache, 128 GiB chunk-slab NVMe spill)",
             f"HOST={_env_quote(self.host)}",
             f"PORT={_env_quote(str(self.port))}",
             f"SERVED_NAME={_env_quote(self.served_name)}",

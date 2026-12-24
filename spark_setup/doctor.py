@@ -1066,8 +1066,8 @@ def _check_headless_and_memory(snap: NodeSnapshot, *, require_carveout: bool) ->
                 ),
                 details=mem_details,
                 remediation=(
-                    "Verify whether an existing inference server is running. Direct-FP8 2.56 bpw uses ~96.1 GiB "
-                    "CUDA + ~8-9 GiB OS per Spark at 1M ctx + 1.5M KV pool (leaving ~18.0 / 17.1 GiB clean idle UMA)."
+                    "Verify whether an existing inference server is running. Direct-FP8 2.56 bpw uses ~98.3 GiB "
+                    "CUDA + ~7.3-8.2 GiB OS/host per Spark at 1M ctx + 4.19M KV pool (leaving ~16.1 / 15.3 GiB clean idle UMA)."
                 ),
             )
         )

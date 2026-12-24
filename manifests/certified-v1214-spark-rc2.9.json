@@ -240,10 +240,10 @@
     "cuda_min": "12.8",
     "uma_total_min_gib": 115.0,
     "idle_mem_avail_min_gib": 95.0,
-    "idle_mem_avail_default_profile_min_gib": 105.0,
+    "idle_mem_avail_default_profile_min_gib": 107.0,
     "idle_mem_avail_default_profile_recommended_gib": 114.0,
     "running_mem_avail_warn_gib": 10.0,
-    "memory_requirements_note": "Distinguish pre-launch host MemAvailable (engine stopped) from post-launch quiescent MemAvailable (engine loaded, 0 active requests). On DGX Spark (128.00 GiB physical UMA, 121.69 GiB Linux MemTotal, 6.31 GiB hardware-reserved), the default 1M-context / 1.5M-KV-pool / VISION_ENABLED=1 / TF_DS_VISION_DP2=1 profile allocates ~96.11 GiB CUDA startup on BOTH ranks plus 7.55 GiB (Head) / 8.52 GiB (Worker) total OS+host overhead (~4.5-5.5 GiB pre-launch idle OS baseline already deducted from pre-launch MemAvailable + ~2.5-3.0 GiB launch-time non-CUDA container/engine/RDMA host RSS), leaving 121.69 - 96.11 - 7.55 = 18.03 GiB (Head) and 121.69 - 96.11 - 8.52 = 17.06 GiB (Worker) post-launch quiescent MemAvailable before the demand-allocated 4 GiB prompt cache warms. Pre-launch host MemAvailable budgets: >= 114.0 GiB recommended for the default profile (114.0 - 96.11 CUDA - ~3.0 launch host RSS - 4.0 prompt cache ~= 10.9 GiB > 10.0 GiB running_mem_avail_warn_gib floor); >= 105.0 GiB minimum for the default profile (105.0 - 96.11 - ~3.0 ~= 5.9 GiB post-launch quiescent before prompt cache; lower PROMPT_CACHE_GIB if starting near 105 GiB); 95.0 GiB (idle_mem_avail_min_gib) is the absolute hard ./scripts/spark-setup doctor FAIL cutoff below which even a minimal text-only profile (VISION_ENABLED=0 [disabling ViT & DP2 on both ranks, saving ~1.65 GiB/rank] + CONTEXT_TOKENS=262144 + KV_POOL_TOKENS=262144 [saving ~1.09 GiB/rank] + PROMPT_CACHE_GIB=0, ~93.4 GiB CUDA startup on both ranks) cannot start (plan >= 98.0 GiB pre-launch MemAvailable for that minimal text-only profile to absorb ~2.5-3.0 GiB launch-time host RSS safely).",
+    "memory_requirements_note": "Distinguish pre-launch host MemAvailable (engine stopped) from post-launch quiescent MemAvailable (engine loaded, 0 active requests). On DGX Spark (128.00 GiB physical UMA, 121.69 GiB Linux MemTotal, 6.31 GiB hardware-reserved), the default 1M-context / 4.19M-KV-pool (3.48 GiB/rank, 3,560 MiB MLA planes) / VISION_ENABLED=1 / TF_DS_VISION_DP2=1 profile allocates 98.27 GiB CUDA startup on BOTH ranks plus 7.31 GiB (Head) / 8.15 GiB (Worker) total OS+host overhead (~4.5-5.5 GiB pre-launch idle OS baseline already deducted from pre-launch MemAvailable + ~2.5-3.0 GiB launch-time non-CUDA container/engine/RDMA host RSS), leaving 121.69 - 98.27 - 7.31 = 16.11 GiB (Head) and 121.69 - 98.27 - 8.15 = 15.27 GiB (Worker) post-launch quiescent MemAvailable before the demand-allocated 3 GiB/rank symmetric host-RAM prompt cache warms (on Rank 0 right after model load at ~16.14 GiB [~0.03 GiB before HTTP/Vision sidecar startup], TensorFold subtracts its default 10% MemTotal reserve [12.17 GiB, printed as 12.2 GiB], yielding a 3.97 GiB cap where 4 GiB fails startup cleanly by 0.03 GiB and PROMPT_CACHE_GIB=3 leaves ~0.97 GiB boot margin; Rank 1 skips the Rank-0 boot guard and live loaded MemAvailable holds at 8.41 / 8.44 GiB under active 634K+470K+171K+145K multi-agent traffic with full 3 GiB RAM cache + 512 GiB spill; lowering KV_POOL_TOKENS to the historical 1.57M certification baseline reclaims 2,225 MiB [2.17 GiB] of MLA planes per rank [96.11 GiB measured CUDA startup, 18.03 / 17.06 GiB clean idle] and allows PROMPT_CACHE_GIB=4). Pre-launch host MemAvailable budgets: >= 114.0 GiB recommended for the default profile (114.0 - 98.27 CUDA - ~3.0 launch host RSS - 3.0 prompt cache ~= 9.7 GiB; >= 107.0 GiB minimum for 4.19M pool before prompt cache, or >= 105.0 GiB with 1.57M pool); 95.0 GiB (idle_mem_avail_min_gib) is the absolute hard ./scripts/spark-setup doctor FAIL cutoff below which even a minimal text-only profile (VISION_ENABLED=0 [disabling ViT & DP2 on both ranks, saving ~1.65 GiB/rank] + CONTEXT_TOKENS=262144 + KV_POOL_TOKENS=262144 + PROMPT_CACHE_GIB=0, ~93.4 GiB CUDA startup on both ranks) cannot start (plan >= 98.0 GiB pre-launch MemAvailable for that minimal text-only profile to absorb ~2.5-3.0 GiB launch-time host RSS safely).",
     "roce_rate_min_gbps": 100.0,
     "mtu_min_recommended": 4096,
     "max_clock_delta_mhz": 50,
@@ -254,10 +254,10 @@
     "container_runtime": "podman",
     "weight_profile": "direct-fp8-1214-37L",
     "context_tokens": 1048576,
-    "kv_pool_tokens": 1572864,
+    "kv_pool_tokens": 4194304,
     "streams": 4,
     "max_tokens": 32768,
-    "prompt_cache_gib": 4,
+    "prompt_cache_gib": 3,
     "prompt_cache_grid": 512,
     "decode_cache_commit": true,
     "slab_init_headroom": 16384,
@@ -304,28 +304,28 @@
       "default": 1048576,
       "recommended_range": "524288..1048576 (262144 floor for memory-constrained text-only setups)",
       "summary": "Maximum native YaRN context window per request (tokens).",
-      "tradeoff": "1M (1,048,576) matches full 1214 native context while leaving 18.03 GiB (Head / Rank 0) and 17.06 GiB (Worker / Rank 1) clean idle UMA; lowering to 524,288 frees memory only when paired with a smaller KV pool or desktop GUI.",
-      "when_to_change": "Lower to 524,288 if running non-headless with a desktop GUI or dedicating a larger KV pool to many concurrent medium-length sessions, or to 262,144 when pairing with KV_POOL_TOKENS=262144 on memory-constrained text-only setups."
+      "tradeoff": "1M (1,048,576) matches full 1214 native context while leaving 16.11 GiB (Head / Rank 0) and 15.27 GiB (Worker / Rank 1) clean idle UMA at the default 4.19M KV pool (18.03 / 17.06 GiB at the 1.57M pool); lowering to 524,288 frees memory only when paired with a smaller KV pool or desktop GUI.",
+      "when_to_change": "Lower to 524,288 if running non-headless with a desktop GUI, or to 262,144 when pairing with KV_POOL_TOKENS=262144 on memory-constrained text-only setups."
     },
     {
       "key": "kv_pool_tokens",
       "env_var": "KV_POOL_TOKENS",
       "cli_flag": "--kv-pool",
-      "default": 1572864,
-      "recommended_range": "1048576..2097152 (262144 floor for memory-constrained text-only setups)",
+      "default": 4194304,
+      "recommended_range": "1048576..4194304 (262144 floor for memory-constrained text-only setups)",
       "summary": "Shared MLA (Multi-Head Latent Attention) KV cache token pool across concurrent streams (must be >= context_tokens; paired with slab_init_headroom=16384 tokens per-stream initial output reserve).",
-      "tradeoff": "1.5M tokens uses 1.30 GiB/rank (890 B/tok) and handles 4 concurrent long agentic sessions with slab_init_headroom=16,384 tokens preventing upfront pool lockup; raising to 2.0M adds ~0.43 GiB/rank UMA for heavier concurrency.",
-      "when_to_change": "Raise to 2,097,152 for heavy 4-stream multi-agent workloads; lower to 1,048,576 on GUI-active hosts or 262,144 on memory-constrained text-only setups (also lower CONTEXT_TOKENS <= 262144 to satisfy kv_pool_tokens >= context_tokens)."
+      "tradeoff": "4.19M tokens uses 3.48 GiB/rank (3,560 MiB at 890 B/tok) with zero decode/prefill compute penalty and lets 4-6 sessions at 600K tokens or up to 8 sessions at 300K-500K tokens coexist in live GPU KV without ContextFull/SpillReserve re-prefill thrashing, leaving 16.11 / 15.27 GiB clean idle UMA; lowering to 1,572,864 (1,335 MiB = 1.30 GiB/rank) reclaims 2,225 MiB (2.17 GiB)/rank of MLA planes (96.11 GiB measured CUDA startup, 18.03 / 17.06 GiB idle).",
+      "when_to_change": "Keep 4,194,304 for multi-agent harnesses and long-context coding; lower to 1,572,864 (1.57M) if you want +2.17 GiB/rank extra UMA or PROMPT_CACHE_GIB=4; lower to 1,048,576 on GUI-active hosts or 262,144 on memory-constrained text-only setups (also lower CONTEXT_TOKENS <= 262144 to satisfy kv_pool_tokens >= context_tokens)."
     },
     {
       "key": "prompt_cache_gib",
       "env_var": "PROMPT_CACHE_GIB",
       "cli_flag": "--prompt-cache-gib",
-      "default": 4,
-      "recommended_range": "0..8",
+      "default": 3,
+      "recommended_range": "0..4",
       "summary": "Demand-allocated host RAM prefix cache budget per Spark in GiB (maps to container env TF_DS_PROMPT_CACHE_GIB; paired with prompt_cache_grid=512 tokens and decode_cache_commit=true).",
-      "tradeoff": "4 GiB caches repeated system prompts and multi-turn histories in UMA for sub-second warm TTFT (Time To First Token) while preserving >10 GiB post-soak MemAvailable on both nodes; higher values reduce free UMA headroom once populated.",
-      "when_to_change": "Lower to 2 GiB if running a desktop GUI (or 0 GiB on tight text-only profiles); raise to 8 GiB only when monitoring free UMA headroom."
+      "tradeoff": "3 GiB/rank symmetrically caches repeated system prompts and evicted prefixes in host RAM for sub-second warm TTFT while staying ~0.97 GiB safely below Rank 0's 3.97 GiB boot-admission cap (16.14 GiB right after model load minus TensorFold's 10% MemTotal reserve of 12.17 GiB [printed as 12.2 GiB]; 4 GiB fails startup cleanly by 0.03 GiB; Rank 1 skips the Rank-0 boot guard and live loaded MemAvailable holds at 8.41 / 8.44 GiB under active multi-agent traffic); 4 GiB requires lowering KV_POOL_TOKENS <= 3145728.",
+      "when_to_change": "Lower to 2 GiB if running a desktop GUI or restarting into a 100%-full 512 GiB spill store (1.09 GiB/rank boot-recovery trie RSS; or lower KV_POOL_TOKENS <= 3145728); set 0 GiB on tight text-only profiles; raise to 4 GiB only when lowering KV_POOL_TOKENS <= 3145728."
     },
     {
       "key": "nvme_spill_gib",
@@ -424,7 +424,7 @@
       "default": false,
       "recommended_range": "0 (OFF) | 1 (ON, headless GB10 only)",
       "summary": "Opt-in GB10 display-memory carveout reclaim (TF_CUDA_CARVEOUT=1, ~1.75 GiB extra UMA).",
-      "tradeoff": "Reclaims ~1.75 GiB of reserved display framebuffer memory on strictly headless GB10 hosts (nvidia_drm modeset=1 fbdev=0, no display attached, user in video group); not required by default because v1214-spark-rc2.9 already leaves 18.03 GiB (Head) / 17.06 GiB (Worker) clean idle UMA.",
+      "tradeoff": "Reclaims ~1.75 GiB of reserved display framebuffer memory on strictly headless GB10 hosts (nvidia_drm modeset=1 fbdev=0, no display attached, user in video group); not required by default because v1214-spark-rc2.9 already leaves 16.11 GiB (Head) / 15.27 GiB (Worker) clean idle UMA at the default 4.19M KV pool (18.03 / 17.06 GiB at 1.57M).",
       "when_to_change": "Enable only if you need extra UMA headroom on a verified headless host after configuring nvidia_drm.fbdev=0."
     },
     {

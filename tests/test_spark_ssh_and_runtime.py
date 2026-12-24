@@ -136,7 +136,8 @@ class ShellAgnosticSshTests(unittest.TestCase):
             self.assertIn("nvidia.com/gpu=all", tokens_podman)
             self.assertNotIn("--gpus", tokens_podman)
             self.assertIn("1048576", tokens_podman)
-            self.assertIn("1572864", tokens_podman)
+            self.assertIn("4194304", tokens_podman)
+            self.assertIn("TF_DS_PROMPT_CACHE_GIB=3", tokens_podman)
             self.assertIn("TF_DS_SPILL_GIB=128", tokens_podman)
             self.assertIn("TF_DS_SPILL_MIN_TOKENS=4096", tokens_podman)
             self.assertIn("--spill-min-tokens", tokens_podman)
@@ -364,12 +365,12 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
         self.assertIn("label=disable", r0_p)
         self.assertNotIn("--gpus", r0_p)
 
-        # Verify v1214-spark-rc2.5 1M ctx, 1.5M KV pool, slab headroom, grid, vision cache, interleave, symmetric spill, rc2.4 hardening/UMA reclaim, and all 18 certified rc2.5 flags
+        # Verify v1214-spark-rc2.5+ 1M ctx, 4.19M KV pool, 3 GiB RAM cache, slab headroom, grid, vision cache, interleave, symmetric spill, rc2.4 hardening/UMA reclaim, and all certified flags
         for cmd in (r0_p, r1_p):
             self.assertIn("TF_DS_WINDOW=1048576", cmd)
-            self.assertIn("TF_DS_POOL=1572864", cmd)
+            self.assertIn("TF_DS_POOL=4194304", cmd)
             self.assertIn("TF_DS_KV_SHARD=0", cmd)
-            self.assertIn("TF_DS_PROMPT_CACHE_GIB=4", cmd)
+            self.assertIn("TF_DS_PROMPT_CACHE_GIB=3", cmd)
             self.assertIn("TF_DS_PROMPT_CACHE_GRID=512", cmd)
             self.assertIn("TF_DS_DECODE_CACHE_COMMIT=1", cmd)
             self.assertIn("TF_DS_SLAB_INIT_HEADROOM=16384", cmd)
@@ -444,7 +445,7 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
         self.assertIn("--spill-dir", r0_p)
         self.assertIn("--spill-gib", r0_p)
         self.assertIn("1048576", r0_p)
-        self.assertIn("1572864", r1_p)
+        self.assertIn("4194304", r1_p)
         # API key mounted as secret file, never inline
         self.assertIn("/tmp/fake-api-key:/run/secrets/tensorfold-api-key:ro", r0_p)
         self.assertIn("/run/secrets/tensorfold-api-key", r0_p)
@@ -487,6 +488,35 @@ class RuntimeCommandGenerationTests(unittest.TestCase):
             self.assertIn("TF_DS_TREE_MVT_T3_DELTA=600", cmd)
             self.assertIn("/dev/dri/card0", cmd)
             self.assertIn("TF_CUDA_CARVEOUT=1", cmd)
+
+        # Verify TF_DS_TREE_MAX_STREAMS is always capped at 4 even when STREAMS > 4 (tree_spec.zig max_tree_streams = 4)
+        cfg_6 = ClusterConfig(streams=6)
+        env_6 = build_serving_env_map(cfg_6, repo_root=ROOT)
+        self.assertEqual(env_6["TF_DS_STREAMS"], "6")
+        self.assertEqual(env_6["TF_DS_TREE_MAX_STREAMS"], "4")
+        cfg_6_loop = ClusterConfig(
+            streams=6,
+            experimental_looping=True,
+            loop_mode="auto",
+            loop_depth=2,
+            loop_adapter_dir="/srv/models/sushi-dsv41-loop-v1",
+        )
+        env_6_loop = build_serving_env_map(cfg_6_loop, repo_root=ROOT)
+        self.assertEqual(env_6_loop["TF_DS_STREAMS"], "6")
+        self.assertEqual(env_6_loop["TF_DS_TREE_MAX_STREAMS"], "4")
+        with tempfile.TemporaryDirectory() as td:
+            p6 = Path(td) / "streams6.env"
+            cfg_6.save_env(p6)
+            res_6 = subprocess.run(
+                [str(ROOT / "scripts" / "start_1214.sh"), "--config", str(p6), "--runtime", "podman", "--dry-run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_6.returncode, 0, res_6.stderr)
+            toks_6 = shlex.split(res_6.stdout, comments=True)
+            self.assertIn("TF_DS_STREAMS=6", toks_6)
+            self.assertIn("TF_DS_TREE_MAX_STREAMS=4", toks_6)
 
     def test_build_engine_and_rank_cache_commands_podman_and_docker(self) -> None:
         for flavor in ("podman", "docker"):
